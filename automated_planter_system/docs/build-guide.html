@@ -335,7 +335,8 @@ ul.plain { margin: 0; padding-left: 20px; display: flex; flex-direction: column;
   <div class="tbl"><table>
     <thead><tr><th>Default per zone (2 × 3 ft)</th><th>Setting</th><th>Why</th></tr></thead>
     <tbody>
-      <tr><td>Watering hours</td><td class="n">7:00, 19:00</td><td>Cool parts of the day, so less water evaporates</td></tr>
+      <tr><td>Watering hours</td><td class="n">7:00, 19:00</td><td>Cool parts of the day, so less water evaporates. Change them in Commune or on the phone page, e.g. <code>2, 6, 10, 14, 18, 22</code> to check every 4 hours.</td></tr>
+      <tr><td>Warn when a drum has</td><td class="n">1 watering left</td><td>Time to switch to the overflow drum or fill it. Set more in Commune or on the phone page for an earlier warning.</td></tr>
       <tr><td>Water when moisture is below</td><td class="n">40 %</td><td>A common point to water vegetables, once the sensor is calibrated</td></tr>
       <tr><td>Water per watering</td><td class="n">1 000 ml</td><td>Twice a day is 2 L per zone and 4 L for the bed: about 1 in of water a week</td></tr>
       <tr><td>Most per day</td><td class="n">4 000 ml</td><td>Room for hot weather (about 2 in a week) if you raise the amount toward 2 000 ml</td></tr>
@@ -402,7 +403,7 @@ ul.plain { margin: 0; padding-left: 20px; display: flex; flex-direction: column;
       <tr><td class="n">1</td><td>Water rail (or barbed tee), ¼″ tubing, fittings, end stoppers</td><td>½″ hose to the rail for long runs.</td><td><span class="tag rm">Rainmaker</span></td></tr>
       <tr><td class="n">2</td><td>5 V motorised ball valve, 2-wire (CR01), DN8 ¼″</td><td>Replace the solenoids.</td><td><span class="tag new">new</span></td></tr>
       <tr><td class="n">1</td><td>DRV8833 dual motor driver</td><td>Replaces the relays. SLP goes to GPIO 17.</td><td><span class="tag new">new</span></td></tr>
-      <tr><td class="n">1</td><td>Vertical float switch</td><td>Near the drum's floor: watering stops when the drum is low.</td><td><span class="tag new">new</span></td></tr>
+      <tr><td class="n">1</td><td>Vertical float switch</td><td>About 4 cm above the outlet. The 10 L under it is counted down, so Commune warns you at "1 watering left", before the drum runs dry.</td><td><span class="tag new">new</span></td></tr>
       <tr><td class="n">1</td><td>ESP32 DevKit (ESP-WROOM-32)</td><td>A board with no USB chip or power LED sleeps on less current.</td><td><span class="tag pw">Plantwatery</span></td></tr>
       <tr><td class="n">1</td><td>Solar panel, 6 V, 2 W or more</td><td>Twice Plantwatery's panel, to cover the valve motors and cloudy weeks.</td><td><span class="tag pw">Plantwatery</span></td></tr>
       <tr><td class="n">1</td><td>TP4056 <i>with protection</i></td><td>The 6-pad version (IN±, B±, OUT±) with the DW01 chip.</td><td><span class="tag pw">Plantwatery</span></td></tr>
@@ -476,7 +477,7 @@ ul.plain { margin: 0; padding-left: 20px; display: flex; flex-direction: column;
     <h2>Safety</h2>
     <ul class="plain">
       <li>After any unplanned reset the board closes every valve first, and the valve pins are held low while it sleeps.</li>
-      <li>A valve never stays open longer than <code>MAX_OPEN_MS</code>, each zone has a daily limit, and nothing waters when the drum's float is low or the battery is below its minimum.</li>
+      <li>A valve never stays open longer than <code>MAX_OPEN_MS</code>, each zone has a daily limit, and nothing waters when the water left under the drum's float can't cover it or the battery is below its minimum.</li>
       <li>The stand carries about 480 lb: level pad, strapped drum, no soft ground.</li>
       <li>Keep the box out of direct rain and the cells out of hot sun: lithium cells shouldn't charge below 0 °C or above 45 °C.</li>
     </ul>

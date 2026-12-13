@@ -15,3 +15,8 @@ commune_offline_community_suite/catalog_cache.json
 commune_offline_community_suite/zimit-main/
 commune_offline_community_suite/field-id/
 commune_offline_community_suite/planter/
+.claude/hooks/.commune-tests-last-run
+.claude/hooks/.commune-tests-last.log
+
+# Your own spreadsheets and notes
+*.xlsx

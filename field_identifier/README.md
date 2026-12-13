@@ -1,6 +1,6 @@
 # Field identifier
 
-The handheld scanner with five identifiers: plants and fungi, animals and bugs, languages, tech (hardware and software), and first aid. This folder is the device side: the code that connects the scanning hardware to Commune. Commune's side (importing finds, the Field identification page, the knowledge base) lives in `commune_offline_community_suite/`.
+The handheld scanner with five identifiers: plants and fungi, animals and bugs, languages, tech (hardware and software), and first aid. This folder is the device side: the code that connects the scanning hardware to Commune. Commune's side (importing finds, the Garden identification page, the knowledge base) lives in `commune_offline_community_suite/`.
 
 ```
 field_identifier/

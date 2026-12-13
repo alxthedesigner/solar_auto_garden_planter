@@ -51,9 +51,11 @@ What the bridge collects, and what can be dropped in `inbox/`:
 }
 ```
 
-**Readings:** `time` is required. Everything else is optional: `battery` (%), `batteryV`, `solarV`, `charging`, `tank` (`ok`, `low` or `empty`: `low` if any tank is), `tanks` (`{ "tank", "level", "percent" }` for each tank), `tankPercent`, `headerFull` (pump add-on), `airTemp`, `soilTemp` (°C), `airHumidity`, `light`, and `zones`: `{ "zone", "moisture" (%), "mv" }`.
+**Readings:** `time` is required. Everything else is optional: `battery` (%), `batteryV`, `solarV`, `charging`, `tank` (`ok`, `low` or `empty`: `low` if any tank is), `tanks` (`{ "tank", "level", "percent", "waterings" }` for each tank), `tankPercent`, `headerFull` (pump add-on), `airTemp`, `soilTemp` (°C), `airHumidity`, `light`, and `zones`: `{ "zone", "moisture" (%), "mv" }`.
 
 **Events:** `time` and `type` are required. The types are `watered` (`zone`, `ml`, `seconds`; a `reason` when watered by hand), `skipped` (`zone`, `reason`), `tank-low` (`tank`), `low-battery`, `slow-flow`, `valve-closed-on-boot`, `pumped`, `pump-timeout`, `vent`, `error` and `other`.
+
+**Low drum:** each drum's float sits a few cm above its outlet. When it drops, the planter counts down the water under it (`TANK_RESERVE_ML`) and reports `waterings` for that tank: whole waterings left, one being every zone on that drum getting its ml once. The home page and the Planter page warn when a drum is down to `warnAtWaterings` left (a setting, **1** by default: *Warn me when a drum has this many waterings left*), and again if it runs empty (its zones wait for water). Each warning gives the next watering check and says to switch the feed line to the overflow drum (or a drum that still has water) or fill it by hand. **Notify me on this computer** adds a desktop notification for each, while Commune is open in a browser on this computer. The planter reports straight away when this changes, and its phone page shows the same message. Readings without `waterings` (older firmware) are shown as empty.
 
 **Layout:** `settings.layout` says what the planter is built with: its zones and the tank feeding each, its tanks, and whether it has the pump add-on or a flow sensor. The Planter page shows exactly those zones and tanks (2 zones on one tank until a planter reports). The planter sends it in every report and logs it to its SD card after each power-up.
 
@@ -66,7 +68,7 @@ What the bridge collects, and what can be dropped in `inbox/`:
   "communePlanterSettings": 1,
   "settingsChanged": "2026-11-21T09:12:00-08:00",
   "utcOffset": -28800,
-  "wakeMinutes": 60, "reportEveryWakes": 3, "wateringHours": [7, 19], "minBattery": 25,
+  "wakeMinutes": 60, "reportEveryWakes": 3, "wateringHours": [7, 19], "minBattery": 25, "warnAtWaterings": 1,
   "tanks": [{ "tank": 1, "name": "Rain drum" }],
   "zones": [
     { "zone": 1, "name": "Tomatoes", "enabled": true, "mode": "moisture", "everyDays": 1, "moistureBelow": 40, "ml": 1000, "maxMlPerDay": 4000 },

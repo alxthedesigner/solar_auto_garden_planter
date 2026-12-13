@@ -36,6 +36,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import build_guide
 import planter
+import planter_compare
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(HERE, "web")
@@ -85,6 +86,7 @@ settings.setdefault("flavours", {})
 settings.setdefault("scanAlways", False)    # look for removable drives without asking first
 settings.setdefault("autoConnect", False)   # reconnect to the saved drive without asking first
 settings.setdefault("topicEdits", {})        # your changes to topics: {topic id: {"title": ..., "kiwix": [library names]}}
+settings.setdefault("userTopics", {"cats": [], "topics": []})  # main topics and topics you made: {"cats": [{id, title}], "topics": [{id, cat, title}]}
 settings.setdefault("folders", {})         # drive path -> name of the library folder on it
 settings.setdefault("favorites", None)      # starred package ids for the landing page; None = Commune's starter packs
 remote = load_json(CACHE_FILE, {})  # library name -> [options]
@@ -378,8 +380,7 @@ def save_upload(name, topic, length, stream):
     ext = ext.lower()
     if ext not in FILE_TYPES:
         raise ValueError("Only PDF, Word (.doc, .docx) and PNG files can be added")
-    topics = {t["id"] for c in CATALOG["categories"] for t in c["topics"]}
-    if topic not in topics:
+    if topic not in topic_ids():
         raise ValueError("Pick a topic for this file")
     if length <= 0:
         raise ValueError("That file is empty")
@@ -537,6 +538,79 @@ def planter_import():
     return result
 
 
+def planter_compare_view(span=None):
+    """The Compare and Log tabs: records, the scoreboard and the changelog, with the planter's readings for the beds'
+    sensor zones. `span` is the time picked on the page ("all", or {"from", "to"})."""
+    with planter_lock:
+        j = planter.journal(planter_dir())
+        return planter_compare.view(planter_dir(), j, planter.layout_of(j), j["settings"], span=span, email_ready=bool(smtp_config()))
+
+
+def planter_journey(pid):
+    """One planting's journey: its stages, harvests and the soil and weather it grew in."""
+    with planter_lock:
+        j = planter.journal(planter_dir())
+        names = {z["zone"]: z.get("name") or f"Zone {z['zone']}" for z in j["settings"].get("zones") or []}
+        data = planter_compare.load(planter_dir())
+        return planter_compare.journey(data, j, pid, zone_names=names)
+
+
+def planter_report(what, span):
+    """The report file (CSV): the metrics log and/or the changelog for a time span."""
+    v = planter_compare_view(span)
+    return planter_compare.report_csv(v, what if what in planter_compare.EMAIL_WHAT else "both")
+
+
+def span_from_query(q):
+    """?all=1, or ?from=YYYY-MM-DD&to=YYYY-MM-DD, from the page's time buttons."""
+    if (q.get("all") or [""])[0] == "1":
+        return "all"
+    f, t = (q.get("from") or [""])[0], (q.get("to") or [""])[0]
+    return {"from": f, "to": t} if f or t else None
+
+
+# ------------------------------------------------------------------ email reports
+def smtp_config():
+    """Email reports need a mail server: set COMMUNE_SMTP_HOST (and _PORT, _USER, _PASSWORD, _FROM) before starting
+    Commune. Without one, reports are kept and sent once it's set."""
+    host = os.environ.get("COMMUNE_SMTP_HOST", "").strip()
+    if not host:
+        return None
+    return {"host": host, "port": int(os.environ.get("COMMUNE_SMTP_PORT", "587") or 587), "user": os.environ.get("COMMUNE_SMTP_USER", ""),
+            "password": os.environ.get("COMMUNE_SMTP_PASSWORD", ""), "from": os.environ.get("COMMUNE_SMTP_FROM", "") or os.environ.get("COMMUNE_SMTP_USER", "")}
+
+
+def smtp_send(cfg, addr, subject, body, filename, csv_text):
+    import smtplib
+    from email.message import EmailMessage
+    m = EmailMessage()
+    m["From"], m["To"], m["Subject"] = cfg["from"], addr, subject
+    m.set_content(body)
+    m.add_attachment(csv_text.encode(), maintype="text", subtype="csv", filename=filename)
+    with smtplib.SMTP(cfg["host"], cfg["port"], timeout=30) as s:
+        s.starttls()
+        if cfg["user"]:
+            s.login(cfg["user"], cfg["password"])
+        s.send_message(m)
+
+
+def planter_send_emails():
+    """Sends the email reports that are due. A report that can't go out (no internet) stays due and goes next time."""
+    cfg = smtp_config()
+    if not cfg:
+        return 0
+    import datetime as _dt
+    return planter_compare.send_due_emails(
+        planter_dir(), _dt.date.today(), lambda what, f, t: planter_report(what, {"from": f, "to": t}),
+        lambda addr, subject, body, name, text: smtp_send(cfg, addr, subject, body, name, text))
+
+
+def planter_email_loop():
+    while True:
+        _try(planter_send_emails)
+        time.sleep(3600)
+
+
 _planter_cache = {"key": None, "summary": None}
 
 
@@ -604,7 +678,7 @@ def load_sample():
 
 
 def seed_field():
-    """The first time the Field identification page opens on a drive (or this computer), it starts with the sample
+    """The first time the Garden identification page opens on a drive (or this computer), it starts with the sample
     finds so there's something to look at. Deleting them doesn't bring them back: the journal exists from then on."""
     if not os.path.exists(field_dir("journal.json")):
         try:
@@ -723,7 +797,7 @@ def import_package(data, read_media, source):
     """Adds one field package to the journal. read_media(name) returns a photo or clip's bytes (or None).
     Returns the new upload, or None if this package was imported before."""
     if not isinstance(data, dict) or not isinstance(data.get("entries"), list):
-        raise ValueError("This isn't a field identifier upload: it has no list of finds (\"entries\")")
+        raise ValueError("This isn't a garden identifier upload: it has no list of finds (\"entries\")")
     if not data["entries"]:
         raise ValueError("This upload has no finds in it")
     raw = json.dumps(data, sort_keys=True).encode()
@@ -757,7 +831,7 @@ def import_package(data, read_media, source):
                     entry[kind] = fname
             entries.append(entry)
         dev = data.get("device") if isinstance(data.get("device"), dict) else {}
-        upload = {"id": uid, "device": {"id": _txt(dev.get("id"), 80), "name": _txt(dev.get("name"), 80) or "Field identifier",
+        upload = {"id": uid, "device": {"id": _txt(dev.get("id"), 80), "name": _txt(dev.get("name"), 80) or "Garden identifier",
                                         "firmware": _txt(dev.get("firmware"), 40)},
                   "since": _txt(data.get("since"), 40), "created": _txt(data.get("created"), 40),
                   "received": now_iso(), "source": _txt(source, 120), "entries": entries}
@@ -1265,10 +1339,18 @@ def serve_stop():
 # ------------------------------------------------------------------ packages
 
 def catalog_view():
-    """The catalog with your topic edits applied (new names, libraries added or removed). Topic ids never change."""
+    """The catalog with the main topics and topics you made added, and your topic edits applied (new names, libraries
+    added or removed). Topic ids never change."""
     edits = settings.get("topicEdits") or {}
+    mine = settings.get("userTopics") or {}
+    base = [{**c, "topics": list(c["topics"])} for c in CATALOG["categories"]]
+    base += [{"id": c["id"], "title": c["title"], "user": True, "topics": []} for c in mine.get("cats") or []]
+    by_id = {c["id"]: c for c in base}
+    for t in mine.get("topics") or []:
+        if t.get("cat") in by_id:
+            by_id[t["cat"]]["topics"].append({"id": t["id"], "title": t["title"], "kiwix": [], "user": True})
     cats = []
-    for c in CATALOG["categories"]:
+    for c in base:
         topics = []
         for t in c["topics"]:
             e = edits.get(t["id"]) or {}
@@ -1277,6 +1359,54 @@ def catalog_view():
                            "edited": bool(e), "originalTitle": t["title"]})
         cats.append({**c, "topics": topics})
     return {**CATALOG, "categories": cats}
+
+
+def topic_ids():
+    """Every topic id: Commune's and the ones you made."""
+    return {t["id"] for c in catalog_view()["categories"] for t in c["topics"]}
+
+
+def new_topic_id(title, taken):
+    """A short id from the title (it names the topic's page in the guide), unique among `taken`."""
+    stem = "my-" + (re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:40] or "topic")
+    tid, n = stem, 2
+    while tid in taken:
+        tid, n = f"{stem}-{n}", n + 1
+    return tid
+
+
+def add_topic(b):
+    """Finds or makes a main topic (an existing id in "cat", or a new name in "catTitle") and a topic in it (an
+    existing id in "topic", or a new name in "title"). Returns {"cat", "topic"} ids. Same names are reused, ignoring case."""
+    with lock:
+        mine = settings.setdefault("userTopics", {"cats": [], "topics": []})
+        view = catalog_view()["categories"]
+        cat_title = str(b.get("catTitle") or "").strip()[:80]
+        cid = b.get("cat")
+        if cat_title:
+            same = next((c for c in view if c["title"].strip().lower() == cat_title.lower()), None)
+            if same:
+                cid = same["id"]
+            else:
+                cid = new_topic_id(cat_title, {c["id"] for c in view} | topic_ids())
+                mine["cats"].append({"id": cid, "title": cat_title})
+                view = catalog_view()["categories"]
+        cat = next((c for c in view if c["id"] == cid), None)
+        if not cat:
+            raise ValueError("Pick or name a main topic")
+        title = str(b.get("title") or "").strip()[:80]
+        if not title:
+            if b.get("topic") in {t["id"] for t in cat["topics"]}:
+                return {"cat": cat["id"], "topic": b["topic"]}
+            raise ValueError("Pick or name a topic")
+        same = next((t for t in cat["topics"] if t["title"].strip().lower() == title.lower()), None)
+        if same:
+            tid = same["id"]
+        else:
+            tid = new_topic_id(title, topic_ids() | {c["id"] for c in view})
+            mine["topics"].append({"id": tid, "cat": cat["id"], "title": title})
+        save_json(SETTINGS_FILE, settings)
+        return {"cat": cat["id"], "topic": tid}
 
 
 def clean_package(b):
@@ -1288,7 +1418,7 @@ def clean_package(b):
     for n in b.get("libraries") or []:
         if n in CATALOG["libraries"] and n not in libs:
             libs.append(n)
-    topics = {t["id"] for c in CATALOG["categories"] for t in c["topics"]}
+    topics = topic_ids()
     sites, seen = [], set()
     for s in b.get("sites") or []:
         url = str(s.get("url") or "").strip()
@@ -1443,7 +1573,18 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/planter":
             planter_import()
             with planter_lock:
-                return self.send(200, planter.view(planter_dir(), planter_finds()))
+                return self.send(200, {**planter.view(planter_dir(), planter_finds()),
+                                       "gardenFinds": planter.garden_finds(field_journal())})
+        if path in ("/api/planter/compare", "/api/planter/journey", "/api/planter/report.csv"):
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            try:
+                if path == "/api/planter/compare":
+                    return self.send(200, planter_compare_view(span_from_query(q)))
+                if path == "/api/planter/journey":
+                    return self.send(200, planter_journey((q.get("id") or [""])[0][:20]))
+                return self.send(200, planter_report((q.get("what") or ["both"])[0], span_from_query(q)).encode(), "text/csv; charset=utf-8")
+            except ValueError as ex:
+                return self.send(400, {"error": str(ex)})
         if path == "/api/field/media":
             # A photo or sound clip that came with a find.
             q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
@@ -1490,7 +1631,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.close_connection = True  # the rest of the body may be unread
                 return self.send(400, {"error": str(ex)})
         if url.path == "/api/field/upload":
-            # A field package (.json or .zip) picked on the Field identification page: it goes through the inbox
+            # A field package (.json or .zip) picked on the Garden identification page: it goes through the inbox
             # like one the device left on the drive, so both are imported the same way.
             q = urllib.parse.parse_qs(url.query)
             try:
@@ -1526,7 +1667,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send(400, {"error": str(ex)})
 
     def route(self, path, b):
-        needs_drive = not (path in ("/api/settings", "/api/resolve", "/api/flavour", "/api/connect", "/api/permissions", "/api/favorite", "/api/topic")
+        needs_drive = not (path in ("/api/settings", "/api/resolve", "/api/flavour", "/api/connect", "/api/permissions", "/api/favorite", "/api/topic", "/api/topic/new")
                            or path.startswith("/api/packages/") or path.startswith("/api/field/") or path.startswith("/api/planter/"))
         if needs_drive and not root():
             raise ValueError("Choose a drive first")
@@ -1623,10 +1764,12 @@ class Handler(BaseHTTPRequestHandler):
                 except ValueError as ex:
                     errors.append(str(ex))
             return {"queued": queued, "errors": errors}
+        elif path == "/api/topic/new":
+            return add_topic(b)
         elif path == "/api/topic":
             # Rename a topic or change which libraries it lists; {"reset": true} goes back to Commune's version.
             tid = b.get("id")
-            if tid not in {t["id"] for c in CATALOG["categories"] for t in c["topics"]}:
+            if tid not in topic_ids():
                 raise ValueError("Unknown topic")
             with lock:
                 edits = settings.setdefault("topicEdits", {})
@@ -1644,7 +1787,7 @@ class Handler(BaseHTTPRequestHandler):
                 save_json(SETTINGS_FILE, settings)
         elif path == "/api/custom/update":
             # Moves a website already copied to the drive to another topic (the copy itself doesn't change).
-            topics = {t["id"] for c in CATALOG["categories"] for t in c["topics"]}
+            topics = topic_ids()
             topic = b.get("topic") or None
             if topic is not None and topic not in topics:
                 raise ValueError("Unknown topic")
@@ -1697,11 +1840,43 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     planter.resend_settings(planter_dir(), planter_finds())
             planter_sync_soon()
+        elif path == "/api/planter/compare":
+            # The Compare and Log tabs: auto planter vs. a normal garden. Every change answers with the whole updated view.
+            with planter_lock:
+                if b.get("action") == "use-preset":
+                    # A watering preset fills in a zone's watering on the planter, and the zone remembers which one.
+                    data = planter_compare.load(planter_dir())
+                    p = planter_compare.preset_for(data, b.get("id") or b.get("name") or "")
+                    zone = planter_compare._int(b.get("zone"), 1, 8)
+                    if not p or not zone:
+                        raise ValueError("Pick a preset and a zone")
+                    j = planter.journal(planter_dir())
+                    planter.set_settings(planter_dir(), planter_compare.apply_preset(j["settings"], zone, p), planter_finds())
+                    planter_compare.set_zone_preset(planter_dir(), zone, p["name"])
+                    planter_sync_soon()
+                elif b.get("action") != "view":
+                    planter_compare.act(planter_dir(), b)
+            return planter_compare_view(b.get("span"))
+        elif path == "/api/planter/report/card":
+            # Saves the report onto the planter's SD card, plugged into this computer.
+            card = next((c for c in planter.find_cards() if c["path"] == b.get("path")), None)
+            if not card:
+                raise ValueError("Plug in the planter's SD card first")
+            text = planter_report(b.get("what") or "both", b.get("span"))
+            folder = os.path.join(card["path"], "CommuneReports")
+            os.makedirs(folder, exist_ok=True)
+            import datetime as _dt
+            name = f"planter-report-{_dt.date.today().isoformat()}.csv"
+            with open(os.path.join(folder, name), "w", encoding="utf-8") as f:
+                f.write(text)
+            return {"file": os.path.join("CommuneReports", name)}
         elif path in ("/api/planter/settings", "/api/planter/grow", "/api/planter/dismiss"):
             # The Planter page: watering settings, what each zone is growing, and clearing read errors.
             with planter_lock:
                 if path == "/api/planter/settings":
+                    before = planter.journal(planter_dir())["settings"]
                     saved = planter.set_settings(planter_dir(), b.get("settings"), planter_finds())
+                    planter_compare.clear_hand_changed_presets(planter_dir(), before, saved)  # changed by hand: no longer the preset
                     planter_sync_soon()  # reach the bridge now, so the planter gets them at its next report
                     return {"settings": saved}
                 if path == "/api/planter/grow":
@@ -1733,7 +1908,7 @@ class Handler(BaseHTTPRequestHandler):
             raise ValueError("unknown endpoint")
 
     def field_route(self, path, b):
-        """Notes, confirmations and clean-up on the Field identification page."""
+        """Notes, confirmations and clean-up on the Garden identification page."""
         if path == "/api/field/import":
             return import_inbox()
         if path == "/api/field/sample":
@@ -1793,6 +1968,7 @@ def main():
     if not remote:
         threading.Thread(target=lambda: _try(refresh_catalog), daemon=True).start()
     threading.Thread(target=planter_sync_loop, daemon=True).start()  # the planter's bridge, every 2 minutes
+    threading.Thread(target=planter_email_loop, daemon=True).start()  # email reports that are due, every hour
     if settings.get("drive") and settings.get("autoConnect") and os.path.isdir(settings["drive"]):
         adopt_library(settings["drive"])  # pick up a library made before folders were named (OffGridLibrary)
     srv = ThreadingHTTPServer(("127.0.0.1", UI_PORT), Handler)

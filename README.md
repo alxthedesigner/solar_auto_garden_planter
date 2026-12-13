@@ -30,6 +30,14 @@ solar_powered_auto_planter/
 | Field identifier | `field-id/` | [field-identifier.md](commune_offline_community_suite/docs/integrations/field-identifier.md) | Commune side built; device client in [field_identifier/commune_link/](field_identifier/commune_link/) |
 | Automated planter | none: kept on the Commune computer | [planter.md](commune_offline_community_suite/docs/integrations/planter.md) | Built: firmware, Raspberry Pi bridge, SD card and phone page in [automated_planter_system/](automated_planter_system/); Planter page in Commune |
 
+## What Commune does
+
+- **Planter:** each zone's moisture, watering and plants, a comparison with a normal garden (Compare & impact), and a log of everything, with reports by download or email.
+- **Garden ID:** the plants, pests and animals the garden identifier found. Any of them, identified or not, can be added to a planter zone in one click, and then counts in the Planter's Compare and Log tabs.
+- **Database:** the offline libraries and websites to put on a drive. Click resources into the queue, save small packages (one subject or project each), and download them to carry to your other devices.
+
+Details are in [commune_offline_community_suite/README.md](commune_offline_community_suite/README.md).
+
 ## License
 
 [Apache License 2.0](LICENSE): free for anyone to use, change and share, including commercially, with a patent grant from every contributor.

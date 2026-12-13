@@ -32,7 +32,7 @@ TANK_STATES = ("ok", "low", "empty")
 ZONES = 8              # the most zones a planter can have (the reference build has 2: its firmware's MAX_ZONES)
 TANKS = 4              # the most tanks (rain drums): its firmware's MAX_TANKS
 DEFAULT_LAYOUT = {"zones": [{"zone": 1, "tank": 1}, {"zone": 2, "tank": 1}], "tanks": [{"tank": 1}], "pump": False, "flow": False}
-DEFAULTS = {"wakeMinutes": 60, "reportEveryWakes": 3, "wateringHours": [7, 19], "minBattery": 25}
+DEFAULTS = {"wakeMinutes": 60, "reportEveryWakes": 3, "wateringHours": [7, 19], "minBattery": 25, "warnAtWaterings": 1}
 # Sized for a 2 ft x 6 ft bed in two zones: 1 L twice a day per zone is about 1 inch of water a week.
 # mode "moisture" waters only when the soil is dry; "schedule" waters at every watering hour, every `everyDays` days.
 ZONE_MODES = ("moisture", "schedule")
@@ -129,7 +129,8 @@ def clean_reading(r, device):
         n = _int((t or {}).get("tank"), 1, TANKS, None) if isinstance(t, dict) else None
         if n and (t.get("level") in TANK_STATES or _num(t.get("percent"), 0, 100) is not None):
             tanks.append({k: v for k, v in (("tank", n), ("level", t.get("level") if t.get("level") in TANK_STATES else None),
-                                            ("percent", _num(t.get("percent"), 0, 100))) if v is not None})
+                                            ("percent", _num(t.get("percent"), 0, 100)),
+                                            ("waterings", _int(t.get("waterings"), 0, 1000, None))) if v is not None})
     if tanks:
         out["tanks"] = tanks
     zones = []
@@ -320,7 +321,8 @@ def clean_settings(s):
     return {"wakeMinutes": _int(s.get("wakeMinutes"), 5, 720, DEFAULTS["wakeMinutes"]),
             "reportEveryWakes": _int(s.get("reportEveryWakes"), 1, 24, DEFAULTS["reportEveryWakes"]),
             "wateringHours": hours or DEFAULTS["wateringHours"],
-            "minBattery": _int(s.get("minBattery"), 0, 90, DEFAULTS["minBattery"]), "zones": zones, "tanks": tanks}
+            "minBattery": _int(s.get("minBattery"), 0, 90, DEFAULTS["minBattery"]),
+            "warnAtWaterings": _int(s.get("warnAtWaterings"), 1, 50, DEFAULTS["warnAtWaterings"]), "zones": zones, "tanks": tanks}
 
 
 def set_settings(pdir, s, finds):
@@ -395,6 +397,50 @@ def plant_finds(field_journal):
     return out
 
 
+GARDEN_CATEGORIES = ("plant", "fungus", "animal")
+
+
+def sighting_kind(category, name="", details=None):
+    """What a garden find most likely is when it turns up in a zone: a pest, animal, mold, algae, weed or helpful
+    visitor. Only a suggestion: the person can change it when they add it to a zone (Garden identification)."""
+    d = details if isinstance(details, dict) else {}
+    text = f"{name} {d.get('description', '')}".lower()
+    if any(w in text for w in ("alga", "larva", "mosquito", "pond scum")):
+        return "algae"
+    if category == "fungus" or any(w in text for w in ("mold", "mildew", "blight", "rot ", "rust")):
+        return "disease"
+    if category == "plant":
+        return "weed"
+    pest = str(d.get("pestToPlants", "")).strip().lower()
+    if pest.startswith(("yes", "true")):
+        return "pest"
+    if pest.startswith(("no", "false")) and "Pest control" in (d.get("purposes") or []):
+        return "helpful"
+    return "animal"
+
+
+GARDEN_UNKNOWN = {"plant": "Unknown plant", "fungus": "Unknown mold or fungus", "animal": "Unknown animal or bug"}
+
+
+def garden_finds(field_journal):
+    """Plants, fungi and animals or bugs from Garden identification, which can be added to a zone as a sighting (a
+    pest, mold, weed…), identified or not. One that still needs identifying ("identified": False) goes by its name,
+    else the device's best guess, else "Unknown plant" and so on. Newest first."""
+    out = []
+    for u in field_journal.get("uploads") or []:
+        for e in u.get("entries") or []:
+            cat = e.get("category")
+            if cat not in GARDEN_CATEGORIES:
+                continue
+            known = e.get("status") == "identified" and bool(e.get("name"))
+            guess = next((c.get("name") for c in e.get("candidates") or [] if isinstance(c, dict) and c.get("name")), None)
+            name = e.get("name") or guess or GARDEN_UNKNOWN[cat]
+            out.append({"upload": u["id"], "entry": e["id"], "name": name, "scientific": e.get("scientific"),
+                        "category": cat, "captured": e.get("captured"), "identified": known,
+                        "kind": sighting_kind(cat, e.get("name") or guess or "", e.get("details"))})
+    return sorted(out, key=lambda f: f.get("captured") or "", reverse=True)
+
+
 # ------------------------------------------------------------------ views
 def summary(pdir):
     """Latest numbers for the home page and the header."""
@@ -409,7 +455,48 @@ def summary(pdir):
             "last": last.get("time"), "battery": last.get("battery"), "tank": last.get("tank"),
             "tanks": [{**t, "name": names.get(t["tank"], f"Drum {t['tank']}")} for t in last.get("tanks") or []],
             "zones": last.get("zones") or [], "lastWatered": watered[-1]["time"] if watered else None,
-            "alert": alerts[-1] if alerts else None, "rev": f"{len(j['packages'])}:{j['packages'][-1] if j['packages'] else ''}"}
+            "alert": alerts[-1] if alerts else None, "lowTanks": low_tanks(j, last, names),
+            "nextWatering": next_watering(j["settings"]["wateringHours"]),
+            "rev": f"{len(j['packages'])}:{j['packages'][-1] if j['packages'] else ''}"}
+
+
+def low_tanks(j, last, names):
+    """The drums to warn about: empty, or down to the waterings left you chose to be told at (warnAtWaterings, 1 by
+    default). With which zones they feed, the drums that still have water, and since when (the tank-low event), so
+    the app tells the person once per time a drum runs low."""
+    warn = j["settings"].get("warnAtWaterings", DEFAULTS["warnAtWaterings"])
+    levels = {t["tank"]: t.get("level") for t in last.get("tanks") or []}
+    if not levels and last.get("tank"):
+        levels = {1: last["tank"]}  # a planter with one tank, from before readings listed each tank
+    layout = layout_of(j)
+    zone_names = {z["zone"]: z["name"] for z in j["settings"]["zones"]}
+    out = []
+    for n, level in sorted(levels.items()):
+        if level in (None, "ok"):
+            continue
+        since = next((e["time"] for e in reversed(j["events"]) if e["type"] == "tank-low" and (e.get("tank") or 1) == n), None)
+        w = next((t.get("waterings") for t in last.get("tanks") or [] if t["tank"] == n), None)
+        pump = bool(layout["pump"]) and n == 1
+        if level == "low" and w is not None and w > warn and not pump:
+            continue  # on its reserve, but more waterings left than you asked to be warned at
+        out.append({"tank": n, "name": names.get(n, f"Drum {n}"), "level": level, "since": since or last.get("time"),
+                    "waterings": None if level == "empty" else w,  # whole waterings left on the reserve under the float
+                    "pump": bool(layout["pump"]) and n == 1,  # the pump add-on: the header tank still waters for a while
+                    "zones": [zone_names.get(z["zone"], f"Zone {z['zone']}") for z in layout["zones"] if z["tank"] == n],
+                    "others": [names.get(t, f"Drum {t}") for t, lv in sorted(levels.items()) if t != n and lv == "ok"]})
+    return out
+
+
+def next_watering(hours, now=None):
+    """When the planter next checks whether to water: the start of the next watering hour, on this computer's clock
+    (the planter gets its UTC offset from here). None if no watering hours are set."""
+    now = now or datetime.datetime.now().astimezone()
+    top = now.replace(minute=0, second=0, microsecond=0)
+    for ahead in range(1, 25):
+        t = top + datetime.timedelta(hours=ahead)
+        if t.hour in (hours or []):
+            return _utc(t)
+    return None
 
 
 def view(pdir, finds, days=30):

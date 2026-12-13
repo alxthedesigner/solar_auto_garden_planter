@@ -152,6 +152,39 @@ static void testDecisions() {
   CHECK(decideZone(s, 0, in).reason == R_TANK);  // a schedule still stops for an empty tank
 }
 
+// The reserve under a float: 2 zones of 1000 ml on one drum, 10 L under the float.
+static void testReserve() {
+  Settings c = fresh();
+  Layout l = {2, 1, ZONE_TANK_2, false, false};
+  CHECK(roundMl(c, l, 1) == 2000);
+  CHECK(tankStage(c, l, 1, false, 0) == TS_OK && wateringsLeft(c, l, 1, false, 0) == -1);  // the float has water
+  CHECK(tankStage(c, l, 1, true, 10000) == TS_LOW && wateringsLeft(c, l, 1, true, 10000) == 5);
+  CHECK(tankStage(c, l, 1, true, 4000) == TS_LOW && wateringsLeft(c, l, 1, true, 4000) == 2);
+  CHECK(tankStage(c, l, 1, true, 3999) == TS_LAST && wateringsLeft(c, l, 1, true, 3999) == 1);  // 1 watering left: warn
+  CHECK(tankStage(c, l, 1, true, 1500) == TS_LAST);   // less than a round, but one zone can still have its ml
+  CHECK(tankStage(c, l, 1, true, 999) == TS_EMPTY);   // no zone can have its ml
+  CHECK(tankCanGive(true, 1000, 1000) && !tankCanGive(true, 999, 1000) && tankCanGive(false, 0, 1000));
+  // Warned at 1 watering left by default; warnAtWaterings moves the warning earlier.
+  CHECK(c.warnWaterings == 1);
+  Settings w = fresh();
+  CHECK(apply(w, R"({"warnAtWaterings":3})") && w.warnWaterings == 3);
+  CHECK(tankStage(w, l, 1, true, 6000) == TS_LAST && tankStage(w, l, 1, true, 8000) == TS_LOW);
+  CHECK(apply(w, R"({"warnAtWaterings":0})") && w.warnWaterings == 1);  // pulled into range
+  JsonDocument out;
+  settingsToJson(w, l, out.to<JsonObject>());
+  CHECK(out["warnAtWaterings"] == 1);
+  // A switched-off zone doesn't count, and a different ml changes the count.
+  apply(c, R"({"zones":[{"zone":2,"enabled":false},{"zone":1,"ml":2500}]})");
+  CHECK(roundMl(c, l, 1) == 2500 && wateringsLeft(c, l, 1, true, 10000) == 4);
+  CHECK(tankStage(c, l, 1, true, 2499) == TS_EMPTY);
+  // Two drums: each counts only its own zones.
+  Settings d = fresh();
+  Layout l8 = {8, 4, ZONE_TANK_8, false, false};
+  CHECK(roundMl(d, l8, 2) == 2000 && wateringsLeft(d, l8, 3, true, 6000) == 3);
+  // No reserve set (0): empty as soon as the float drops, as before.
+  CHECK(tankStage(d, l8, 1, true, 0) == TS_EMPTY);
+}
+
 int main(int argc, char **argv) {
   if (argc >= 2 && std::string(argv[1]) == "apply") {
     int zones = argc >= 3 ? atoi(argv[2]) : 2;
@@ -174,6 +207,7 @@ int main(int argc, char **argv) {
   testCommuneOnlyWhenChanged();
   testSlots();
   testDecisions();
+  testReserve();
   printf("%d checks, %d failed\n", checks, failures);
   return failures ? 1 : 0;
 }

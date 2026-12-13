@@ -41,7 +41,7 @@
 #define FIRMWARE "1.2.0"
 #define MAX_READINGS 48
 #define MAX_EVENTS 32
-#define STATE_MAGIC 0x504C4E33  // "PLN3"
+#define STATE_MAGIC 0x504C4E34  // "PLN4"
 static_assert(ZONE_COUNT >= 1 && ZONE_COUNT <= MAX_ZONES, "ZONE_COUNT must be 1-8");
 static_assert(TANK_COUNT >= 1 && TANK_COUNT <= MAX_TANKS, "TANK_COUNT must be 1-4");
 
@@ -57,7 +57,9 @@ struct Reading {
   int8_t battery;           // %, -1 unknown
   uint16_t batteryMv, solarMv;
   uint8_t tankLow;          // one bit per tank: set while that tank's float says low
-  uint8_t headerFull;       // header tank float: 1 full, 0 not full, 2 no header tank
+  uint8_t tankStage[MAX_TANKS];  // TankStage: has water, on its reserve, 1 watering left, empty
+  int8_t waterings[MAX_TANKS];   // whole waterings left on the reserve, -1 while the float says it has water
+  uint8_t headerFull;      // header tank float: 1 full, 0 not full, 2 no header tank
   int16_t airTemp, soilTemp; // tenths of °C, INT16_MIN unknown
   int8_t moisture[MAX_ZONES];
   uint16_t mv[MAX_ZONES];
@@ -72,7 +74,8 @@ struct State {
   uint32_t magic;
   uint32_t boots, wakesSinceReport;
   bool timeValid, valveMaybeOpen, batteryWarned;
-  uint8_t tankWasLow;                // one bit per tank
+  uint8_t tankStage[MAX_TANKS];      // the last stage told to Commune, so each change is told once
+  uint32_t reserveMl[MAX_TANKS];     // water left under each float (TANK_RESERVE_ML while the float says it has water)
   int32_t day;                       // local day number, to reset mlToday
   uint32_t mlToday[MAX_ZONES];
   int32_t lastSlot[MAX_ZONES];       // watering slot (day*24+hour) last checked, so each slot runs once
@@ -236,13 +239,17 @@ void fillReading(JsonObject o, const Reading &r) {
   o["batteryV"] = r.batteryMv / 1000.0f;
   o["solarV"] = r.solarMv / 1000.0f;
   o["charging"] = r.solarMv > 4600;  // the TP4056 charges from about 4.5 V
-  o["tank"] = r.tankLow ? "low" : "ok";  // any tank low (older Commune versions read only this)
+  static const char *LEVELS[] = {"ok", "low", "low", "empty"};
+  uint8_t worst = 0;
   JsonArray ts = o["tanks"].to<JsonArray>();
   for (int t = 0; t < TANK_COUNT; t++) {
     JsonObject to = ts.add<JsonObject>();
     to["tank"] = t + 1;
-    to["level"] = (r.tankLow >> t) & 1 ? "low" : "ok";
+    to["level"] = LEVELS[r.tankStage[t] & 3];
+    if (r.waterings[t] >= 0) to["waterings"] = r.waterings[t];
+    worst = max(worst, r.tankStage[t]);
   }
+  o["tank"] = LEVELS[worst & 3];  // the lowest tank (older Commune versions read only this)
   if (r.headerFull != 2) o["headerFull"] = r.headerFull == 1;
   if (r.airTemp != INT16_MIN) o["airTemp"] = r.airTemp / 10.0f;
   if (r.soilTemp != INT16_MIN) o["soilTemp"] = r.soilTemp / 10.0f;
@@ -456,6 +463,40 @@ void refillHeader(Reading &r) {
   else addEvent(EV_PUMP_TIMEOUT, 0, R_NONE, PUMP_MAX_MS / 1000, 0, 0, seconds);
 }
 
+// ---------------------------------------------------------------- the reserve under each tank's float (planter_logic.h)
+// With the pump add-on, tank 1 is the barrel: the pump stops when its float drops, and the zones drink from the
+// header tank, so its reserve isn't counted.
+bool countsReserve(int t) { return !(HAS_PUMP && t == 0); }  // t: 0 = the first tank
+bool floatLow(const Reading &r, int t) { return (r.tankLow >> t) & 1; }
+
+// Water given from zone z's tank comes off its reserve once its float has dropped.
+void useWater(const Reading &r, int z, float given) {
+  int t = ZONE_TANK[z] - 1;
+  if (floatLow(r, t) && countsReserve(t)) st.reserveMl[t] -= min((uint32_t)given, st.reserveMl[t]);
+}
+
+// Works out each tank's stage and the waterings left, and logs an event when a stage gets worse (on the reserve,
+// the warning at warnAtWaterings left, empty), so Commune and the phone page can warn while there is still water. Sets tankNews when
+// anything changed, so this wake reports straight away.
+bool tankNews = false;
+void updateTanks(Reading &r) {
+  bool &news = tankNews;
+  for (int t = 0; t < TANK_COUNT; t++) {
+    bool low = floatLow(r, t);
+    if (!low) st.reserveMl[t] = TANK_RESERVE_ML[t];  // filled up again (or never ran low)
+    uint8_t stage = !countsReserve(t) ? (low ? TS_LOW : TS_OK) : tankStage(cfg, LAYOUT, t + 1, low, st.reserveMl[t]);
+    int left = countsReserve(t) ? wateringsLeft(cfg, LAYOUT, t + 1, low, st.reserveMl[t]) : -1;
+    r.tankStage[t] = stage;
+    r.waterings[t] = (int8_t)min(left, 127);
+    if (stage > st.tankStage[t] && (stage >= TS_LAST || !countsReserve(t))) {  // only the warning and empty are told
+      addEvent(EV_TANK_LOW, 0, stage == TS_EMPTY ? R_TANK_EMPTY : stage == TS_LAST ? R_TANK_LAST : R_NONE, max(left, 0), 0, 0, 0, t + 1);
+      news = true;
+    }
+    if (stage != st.tankStage[t]) news = true;
+    st.tankStage[t] = stage;
+  }
+}
+
 // ---------------------------------------------------------------- deciding when to water (rules in planter_logic.h)
 void decideWatering(Reading &r, bool &watered) {
   int32_t slot = wateringSlot(cfg, st.timeValid, nowSec());
@@ -465,8 +506,9 @@ void decideWatering(Reading &r, bool &watered) {
     if (st.lastSlot[z] == slot) continue;  // each slot runs once, however often the board wakes in that hour
     st.lastSlot[z] = slot;
     int tank = ZONE_TANK[z];
-    // With the pump add-on, zones on tank 1 drink from the header tank, which still holds water when the barrel is low.
-    bool tankLow = (r.tankLow >> (tank - 1)) & 1 && !(HAS_PUMP && tank == 1);
+    // A zone waits for water only when its tank's reserve can't cover its full ml. With the pump add-on, zones on
+    // tank 1 drink from the header tank, which still holds water when the barrel is low.
+    bool tankLow = countsReserve(tank - 1) && !tankCanGive(floatLow(r, tank - 1), st.reserveMl[tank - 1], cfg.zones[z].ml);
     ZoneInput in = {r.moisture[z], tankLow, r.battery, st.mlToday[z], today, st.lastWaterDay[z]};
     ZoneDecision d = decideZone(cfg, z, in);
     if (!d.water) {
@@ -477,6 +519,7 @@ void decideWatering(Reading &r, bool &watered) {
     }
     float seconds = 0;
     float given = water(z, d.ml, seconds);
+    useWater(r, z, given);
     st.mlToday[z] += (uint32_t)given;
     st.lastWatered[z] = nowSec();
     st.lastWaterDay[z] = today;
@@ -497,6 +540,8 @@ String reasonText(const Event &e) {
       snprintf(b, sizeof b, "tank %d low", e.a);
       break;
     case R_NO_SENSOR: return "soil sensor not answering or not calibrated (see planter_config.h)";
+    case R_TANK_LAST: snprintf(b, sizeof b, "%d watering%s left: switch to the overflow drum or fill it", e.a, e.a == 1 ? "" : "s"); break;
+    case R_TANK_EMPTY: return "empty: its zones wait for water";
     case R_BARREL_RAN_LOW: return "stopped: the rain barrel ran low before the header tank filled";
     case R_RESET: return "the board restarted, so every valve was closed";
     case R_BY_HAND: return "watered by hand from the setup page";
@@ -643,6 +688,8 @@ void setup() {
     memset(&st, 0, sizeof st);
     st.magic = STATE_MAGIC;
     for (int z = 0; z < MAX_ZONES; z++) { st.lastSlot[z] = -1; st.lastWaterDay[z] = -1000; }
+    // After a power cut the count is lost: assume a full reserve (the float may have dropped just now).
+    for (int t = 0; t < TANK_COUNT; t++) st.reserveMl[t] = TANK_RESERVE_ML[t];
     closeAllValves();
     addEvent(EV_VALVES_CLOSED, 0, R_RESET);
   } else if (st.valveMaybeOpen) {
@@ -665,19 +712,18 @@ void setup() {
   if (!fromSleep) sdLogSettings();  // after a power-up or new firmware, so the card records the zones and tanks too
 
   Reading r = measure();
+  updateTanks(r);  // a float just dropped, or a tank filled up again (before the phone page, which shows it)
   if (buttonWake || (PIN_SETUP_BUTTON >= 0 && digitalRead(PIN_SETUP_BUTTON) == LOW)) runPhonePage(r);
 
   int32_t day = localSec() / 86400;
   if (day != st.day) { st.day = day; memset(st.mlToday, 0, sizeof st.mlToday); st.batteryWarned = false; }
-  for (int t = 0; t < TANK_COUNT; t++)
-    if ((r.tankLow >> t) & 1 && !((st.tankWasLow >> t) & 1)) addEvent(EV_TANK_LOW, 0, R_NONE, 0, 0, 0, 0, t + 1);
-  st.tankWasLow = r.tankLow;
   if (r.battery >= 0 && r.battery < cfg.minBattery && !st.batteryWarned) { addEvent(EV_LOW_BATTERY, 0, R_BATTERY, r.battery, cfg.minBattery); st.batteryWarned = true; }
 
   bool watered = false;
   refillHeader(r);                // pump add-on only: top up the header tank first
   decideWatering(r, watered);
   if (watered && HAS_PUMP) { r.headerFull = headerIsFull() ? 1 : 0; refillHeader(r); }
+  updateTanks(r);                  // the watering used some of a reserve: maybe 1 watering left now
   addReading(r);
   sdLogWake(r);
   log_i("boot %u: battery %d%%, solar %u mV, tanks low 0x%x, zone 1 %d%%, sd %d, clock %d", st.boots, r.battery, r.solarMv,
@@ -685,7 +731,8 @@ void setup() {
 
   st.wakesSinceReport++;
   bool firstContact = !st.timeValid && st.boots <= 3;  // with no clock module, the first wakes try to set the time
-  if (watered || firstContact || st.wakesSinceReport >= (uint32_t)cfg.reportEvery || st.nReadings >= MAX_READINGS - 2) report();
+  // Report straight away after watering or a tank change, so a low drum reaches Commune while there's time to act.
+  if (watered || tankNews || firstContact || st.wakesSinceReport >= (uint32_t)cfg.reportEvery || st.nReadings >= MAX_READINGS - 2) report();
   goToSleep();
 }
 

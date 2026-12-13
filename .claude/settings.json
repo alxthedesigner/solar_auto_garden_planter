@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/commune-tests.sh\"",
+            "timeout": 600,
+            "statusMessage": "Running Commune's tests…"
+          }
+        ]
+      }
+    ]
+  }
+}
