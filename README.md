@@ -1,6 +1,6 @@
 # Automated Solar Powered Planter
 
-This is a low-powered, offline-first setup that uses a gravity and automation to move rainwater and runs without an external water line, without a water pump, without any electricity line from the house, and without home wifi (though this solution does have is wifi capabilities). 
+Low-powered, offline-focused setup that uses gravity and automation to move rainwater, and it runs without an external water line, without a water pump, without any electricity line from the house, and it does not require home wifi to function (although it has wifi capabilities).
 
 
 This planter is a piece of self-reliant infrastructure that you control, and the Commune app lets you monitor your plants, set their watering conditions, and learn so much more about your garden (and basic survival skills) along the way. Here are the project's goals:
