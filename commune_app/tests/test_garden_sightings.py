@@ -1,7 +1,7 @@
 """Unit tests for pests and visitors in planter zones ("sightings"): what Garden identification adds to a zone, and
 how it counts in the Compare and Log tabs (planter_compare.py), plus the finds the Planter page can pick from (planter.py).
 
-Run from commune_offline_community_suite/:  python3 -m unittest discover -s tests -v
+Run from commune_app/:  python3 -m unittest discover -s tests -v
 """
 
 import datetime
@@ -274,6 +274,74 @@ class GardenFinds(unittest.TestCase):
     def test_empty_journal(self):
         self.assertEqual(planter.garden_finds({}), [])
         self.assertEqual(planter.garden_finds({"uploads": [{"id": "u", "entries": []}]}), [])
+
+
+
+class Resolved(TempDir):
+    """"Resolved?" on Garden identification: how a problem in a zone ended, and whether what you did is working."""
+    FIND = {"upload": "u1", "entry": "e1"}
+
+    def test_marks_every_open_time_resolved_and_needs_a_remedy_when_fixed(self):
+        self.see(find=self.FIND, date="2026-06-02")
+        self.see(find=self.FIND, zone=2, date="2026-06-05")
+        self.see(find=self.FIND, kind="helpful", name="Ladybugs")   # helpful visitors aren't problems
+        with self.assertRaisesRegex(ValueError, "Pick what happened"):
+            pc.resolve(self.dir, self.FIND, "")
+        with self.assertRaisesRegex(ValueError, "Say what you did"):
+            pc.resolve(self.dir, self.FIND, "fixed", "  ")
+        with self.assertRaisesRegex(ValueError, "200 words or fewer \\(it's 201 now\\)"):
+            pc.resolve(self.dir, self.FIND, "fixed", "word " * 201)
+        self.assertEqual(pc.resolve(self.dir, self.FIND, "fixed", "Sprayed neem oil", "2026-06-20"), 2)
+        s = pc.load(self.dir)["sightings"]
+        self.assertEqual([x["resolved"] for x in s if x["kind"] == "pest"],
+                         [{"date": "2026-06-20", "how": "fixed", "remedy": "Sprayed neem oil"}] * 2)
+        self.assertIsNone(next(x for x in s if x["kind"] == "helpful").get("resolved"))
+        with self.assertRaisesRegex(ValueError, "Nothing is open"):              # already resolved
+            pc.resolve(self.dir, self.FIND, "own")
+
+    def test_one_logged_by_hand_is_resolved_by_its_ids(self):
+        a = self.see(name="Slugs")                                              # not from Garden ID: no find
+        b = self.see(name="Slugs", date="2026-06-12")
+        c = self.see(name="Slugs", zone=2)
+        self.assertEqual(pc.resolve(self.dir, None, "loss", ids=[a["id"], b["id"]]), 2)
+        left = {x["id"]: x.get("resolved") for x in pc.load(self.dir)["sightings"]}
+        self.assertEqual(left[a["id"]]["how"], "loss")
+        self.assertIsNone(left[c["id"]])
+
+    def test_a_remedy_is_kept_only_when_you_fixed_it(self):
+        self.see(find=self.FIND)
+        pc.resolve(self.dir, self.FIND, "own", "ignored text", "2026-06-20")
+        self.assertEqual(pc.load(self.dir)["sightings"][0]["resolved"], {"date": "2026-06-20", "how": "own", "remedy": ""})
+
+    def test_compare_shows_how_often_you_fixed_it_and_the_log_lists_it(self):
+        other = {"upload": "u1", "entry": "e2"}
+        self.see(find=self.FIND)
+        self.see(find=other, name="Slugs")
+        self.see(name="Bindweed", kind="weed", find={"upload": "u1", "entry": "e3"})
+        m = self.metrics()
+        self.assertIsNone(self.row(m, "fixedShare")["auto"])                      # nothing has ended yet
+        pc.resolve(self.dir, self.FIND, "fixed", "Hand-picked them at dusk", "2026-06-20")
+        pc.resolve(self.dir, other, "loss", date="2026-06-21")
+        m = self.metrics()
+        self.assertEqual(self.row(m, "fixedShare")["auto"], 50)
+        self.assertEqual(self.row(m, "lostShare")["auto"], 50)
+        log = [c for c in pc.changelog(pc.load(self.dir)) if c["kind"] == "resolved"]
+        self.assertEqual(sorted(c["text"] for c in log),
+                         ["Aphids · fixed: Hand-picked them at dusk", "Slugs · never solved, ended in a loss"])
+
+
+class HomePestCount(unittest.TestCase):
+    """The landing page's Garden ID card counts pests with the same rule as the Garden ID page (gardenGroup)."""
+    def test_is_pest(self):
+        import offgrid
+        pest = lambda cat, v: offgrid.is_pest({"category": cat, "details": {"pestToPlants": v}})
+        self.assertTrue(pest("animal", "Yes, eats leaves"))
+        self.assertTrue(pest("animal", True))
+        self.assertTrue(pest("animal", ["yes", "to tomatoes"]))
+        self.assertFalse(pest("animal", "No"))
+        self.assertFalse(pest("animal", None))
+        self.assertFalse(pest("plant", "yes"))
+        self.assertFalse(offgrid.is_pest({"category": "animal"}))
 
 
 if __name__ == "__main__":

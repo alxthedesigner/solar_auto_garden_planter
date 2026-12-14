@@ -1,7 +1,7 @@
 // Browser tests for the Planter page: its Watering, Compare & impact and Log tabs, each plant's journey, and every
 // pop-up. Every button, form field and number is clicked and typed in a real (headless) Chrome against the real
 // Commune server, with its data in a throwaway folder. Needs Node 22+ and Google Chrome (or CHROME=/path/to/chrome).
-//   node --test tests/ui/planter_ui_test.mjs         (from commune_offline_community_suite/)
+//   node --test tests/ui/planter_ui_test.mjs         (from commune_app/)
 
 import fs from "node:fs";
 import path from "node:path";
@@ -13,7 +13,7 @@ useBrowser();
 
 // ---------------------------------------------------------------- tabs
 test("three tabs; arrow keys move between them and the last one is remembered", async () => {
-  const shown = () => ev(`return ["water", "journey", "compare", "log"].filter(t => !T.q("#pl-" + t).hidden)`);
+  const shown = () => ev(`return ["water", "compare", "log"].filter(t => !T.q("#pl-" + t).hidden)`);
   assert.deepEqual(await shown(), ["water"]);
   await ev(`T.click('[data-pltab="compare"]')`);
   assert.deepEqual(await shown(), ["compare"]);
@@ -35,7 +35,8 @@ test("zones and side panels start closed, and remember what you open until you s
   assert.equal(await z(1), "false");
   assert.equal(await z(2), "false");
   assert.match(await ev(`return T.text('.pl-zbox[data-zone="1"] .pl-zsum')`), /% moisture · Auto planter · waters below 40% · nothing planted/);
-  assert.equal(await ev(`return T.q("#pl-fold-log").hidden && T.q("#pl-fold-settings").hidden`), true);
+  assert.equal(await ev(`return T.q("#pl-fold-log").hidden`), true);
+  assert.equal(await ev(`return !!T.q("#pl-fold-settings, #pl-settings")`), false);   // no planter-wide settings: each zone has its own
   await ev(`T.click('[data-zone-toggle="2"]')`);
   assert.equal(await z(2), "true");
   assert.ok(await ev(`return T.text('.pl-zbox[data-zone="2"]').includes("Plants in this zone")`));
@@ -49,10 +50,16 @@ test("zones and side panels start closed, and remember what you open until you s
   await load();
   assert.equal(await z(2), "false");
   assert.equal(await ev(`return T.q("#pl-fold-log").hidden`), true);
-  await ev(`T.click('[data-fold="settings"]')`);
-  assert.equal(await ev(`return T.q("#pl-fold-settings").hidden`), false);
-  await ev(`T.click('[data-fold="settings"]')`);
-  assert.equal(await ev(`return T.q("#pl-fold-settings").hidden`), true);
+  // the whole header opens and closes, not only the arrow; the arrow has no box while closed
+  assert.equal(await ev(`return getComputedStyle(T.q('[data-zone-toggle="1"]')).borderTopColor`), "rgba(0, 0, 0, 0)");
+  await ev(`T.click('.pl-zbox[data-zone="1"] .pl-zhead h4')`);
+  assert.equal(await z(1), "true");
+  await ev(`T.click('.pl-zbox[data-zone="1"] .pl-zhead h4')`);
+  assert.equal(await z(1), "false");
+  await ev(`T.q('[data-fold="log"]').closest(".pl-fold-head").querySelector("h3").click()`);
+  assert.equal(await ev(`return T.q("#pl-fold-log").hidden`), false);
+  await ev(`T.q('[data-fold="log"]').closest(".pl-fold-head").querySelector("h3").click()`);
+  assert.equal(await ev(`return T.q("#pl-fold-log").hidden`), true);
 });
 
 test("the pencil renames a zone and moves it between the auto planter and the normal garden", async () => {
@@ -86,69 +93,101 @@ test("a normal-garden zone that still waters gets a warning and a fix", async ()
   await waitFor(`!T.q('.pl-zbox[data-zone="2"] .pl-zwarn')`);
 });
 
-test("a zone's watering saves as you change it", async () => {
+test("a zone's water schedule: changes wait for Save", async () => {
+  const saved = f => ev(`return pl.settings.zones.find(z => z.zone === 1).${f}`);
+  const bar = () => ev(`return T.q('[data-zsave="1"]').hidden`);
+  assert.equal(await bar(), true);                                    // nothing changed: no Save
   await ev(`T.setZ(1, "moistureBelow", 33)`);
-  await waitFor(`pl.settings.zones.find(z => z.zone === 1).moistureBelow === 33`);
+  assert.equal(await bar(), false);                                   // a change: Save shows
+  await sleep(150);
+  assert.equal(await saved("moistureBelow"), 40);                     // and nothing is sent yet
   await ev(`T.setZ(1, "mode", "schedule")`);
-  await waitFor(`T.q('.pl-zbox[data-zone="1"] [data-zf="everyDays"]')?.closest("label").hidden === false`, "every-days box");
-  assert.equal(await ev(`return T.q('.pl-zbox[data-zone="1"] [data-zf="moistureBelow"]').closest("label").hidden`), true);
+  await waitFor(`T.q('.pl-zbox[data-zone="1"] [data-zw="everyDays"]')?.closest("label").hidden === false`, "every-days box");
+  assert.equal(await ev(`return T.q('.pl-zbox[data-zone="1"] [data-zw="moistureBelow"]').closest("label").hidden`), true);
   await ev(`T.setZ(1, "everyDays", 2)`);
-  await waitFor(`pl.settings.zones.find(z => z.zone === 1).everyDays === 2`);
   await ev(`T.setZ(1, "mode", "moisture")`);
   await ev(`T.setZ(1, "ml", 700)`);
-  await waitFor(`pl.settings.zones.find(z => z.zone === 1).ml === 700`);
   await ev(`T.setZ(1, "maxMlPerDay", 2100)`);
-  await waitFor(`pl.settings.zones.find(z => z.zone === 1).maxMlPerDay === 2100`);
+  assert.equal(await saved("ml"), 1000);
+  await ev(`T.saveZ(1)`);
+  await waitFor(`pl.settings.zones.find(z => z.zone === 1).ml === 700`, "the save");
+  await waitFor(`/water schedule saved/.test(T.flash())`, "the saved message");
   const z = await ev(`return T.zoneSettings(1)`);
   assert.deepEqual([z.mode, z.moistureBelow, z.everyDays, z.ml, z.maxMlPerDay], ["moisture", 33, 2, 700, 2100]);
+  assert.equal(await bar(), true);
+  // Discard puts back what's saved
+  await ev(`T.setZ(1, "ml", 900)`);
+  await ev(`T.click('[data-zdiscard="1"]')`);
+  assert.equal(await ev(`return T.q('.pl-zbox[data-zone="1"] [data-zw="ml"]').value`), "700");
+  // an empty box is marked in red and nothing is sent
+  await ev(`const i = T.q('.pl-zbox[data-zone="1"] [data-zw="ml"]'); i.value = ""; i.dispatchEvent(new Event("input", { bubbles: true }))`);
+  await ev(`T.saveZ(1)`);
+  assert.match(await ev(`const el = T.q('.pl-zbox[data-zone="1"] [data-zw="ml"]'); return document.getElementById(el.getAttribute("aria-describedby"))?.textContent || ""`), /^Type a number from 0 to 20000\.$/);
+  assert.equal(await ev(`return T.q('.pl-zbox[data-zone="1"] [data-zw="ml"]').getAttribute("aria-invalid")`), "true");
+  assert.equal(await saved("ml"), 700);
+  await ev(`T.click('[data-zdiscard="1"]')`);
+  // Water automatically sits under the settings, just above Save
+  assert.ok(await ev(`const box = T.q('[data-zwater="1"]'), en = box.querySelector('[data-zw="enabled"]'), last = [...box.querySelectorAll('[data-zw]')].filter(x => x !== en).pop();
+    return !!(last.compareDocumentPosition(en) & Node.DOCUMENT_POSITION_FOLLOWING) && !!(en.compareDocumentPosition(T.q('[data-zsave="1"]')) & Node.DOCUMENT_POSITION_FOLLOWING)`));
+  assert.match(await ev(`return T.text('[data-zwater="1"] label.pl-check')`), /^Water automatically$/);
+  assert.match(await ev(`return T.text('[data-zwater="1"] h4')`), /Water schedule/);
   await ev(`T.setZ(1, "enabled", false)`);       // an auto-planter zone that won't water: warning, and the fix turns it back on
+  await ev(`T.saveZ(1)`);
   await waitFor(`T.q('.pl-zbox[data-zone="1"] .pl-zwarn')`);
-  assert.equal(await ev(`return !!T.q('.pl-zbox[data-zone="1"] [data-zf="ml"]')`), false);
   await ev(`T.click('[data-zone-fix="1"]')`);
   await waitFor(`pl.settings.zones.find(z => z.zone === 1).enabled`);
 });
 
-test("watering times: tap hours on and off, or pick a shortcut", async () => {
-  await ev(`plSetOpen({ settings: true }); render();`);
-  const hours = () => ev(`return pl.settings.wateringHours`);
-  assert.deepEqual(await hours(), [7, 19]);
-  await ev(`T.click('[data-hour="12"]')`);
-  await waitFor(`pl.settings.wateringHours.includes(12)`);
-  assert.equal(await ev(`return T.q('[data-hour="12"]').getAttribute("aria-pressed")`), "true");
-  assert.match(await ev(`return T.text("#pl-hours-text")`), /7 am, 12 pm, 7 pm \(3 times a day\)/);
-  await ev(`T.click('[data-hour="12"]')`);
-  await waitFor(`!pl.settings.wateringHours.includes(12)`);
-  await ev(`T.btn("Every 4 hours", "#pl-settings")`);
-  await waitFor(`pl.settings.wateringHours.length === 6`);
-  assert.deepEqual((await ev(`return T.planter()`)).settings.wateringHours, [2, 6, 10, 14, 18, 22]);
-  await ev(`T.btn("Every hour, 6 am–8 pm", "#pl-settings")`);
-  await waitFor(`pl.settings.wateringHours.length === 15`);
-  await ev(`T.btn("Morning & evening", "#pl-settings")`);
-  await waitFor(`pl.settings.wateringHours.length === 2`);
-  await ev(`T.click('[data-hour="7"]')`);
-  await waitFor(`pl.settings.wateringHours.length === 1`);
-  await ev(`T.click('[data-hour="19"]')`);        // the last hour can't be taken away
-  await sleep(150);
-  assert.match(await ev(`return T.notice()`), /Keep at least one watering time/);
-  assert.deepEqual(await hours(), [19]);
-  await ev(`T.click('[data-hour="7"]')`);
-  await waitFor(`pl.settings.wateringHours.length === 2`);
+test("a zone's box: a line between each part", async () => {
+  assert.deepEqual(await ev(`return T.qa('.pl-zbox[data-zone="1"] > .pl-zsec h4').map(h => h.textContent.trim())`), ["Plants in this zone", "Water schedule", "Pests and visitors"]);
+  assert.ok(await ev(`return T.qa('.pl-zbox[data-zone="1"] > .pl-zsec').every(x => getComputedStyle(x).borderTopStyle === "solid")`));
 });
 
-test("the other planter settings save when changed", async () => {
-  await ev(`T.setS("minBattery", 30)`);
-  await waitFor(`pl.settings.minBattery === 30`);
-  await ev(`T.setS("warnAtWaterings", 2)`);
-  await waitFor(`pl.settings.warnAtWaterings === 2`);
-  assert.equal(await ev(`return T.q('#pl-settings [name="wakeMinutes"]').value`), "60");   // a reading every hour
-  await ev(`T.setS("wakeMinutes", 30)`);
-  await waitFor(`pl.settings.wakeMinutes === 30`);
-  await ev(`T.setS("reportEveryWakes", 4)`);
-  await waitFor(`pl.settings.reportEveryWakes === 4`);
-  await ev(`T.setS("t1-name", "Rain barrel")`);
-  await waitFor(`pl.settings.tanks[0].name === "Rain barrel"`);
-  const s = (await ev(`return T.planter()`)).settings;
-  assert.deepEqual([s.minBattery, s.warnAtWaterings, s.wakeMinutes, s.reportEveryWakes, s.tanks[0].name], [30, 2, 30, 4, "Rain barrel"]);
+test("watering times: none when the soil gets dry; on a schedule, a start date and time pickers", async () => {
+  const box = '[data-zwater="1"]';
+  // when the soil gets dry: no times at all
+  assert.equal(await ev(`return T.q('${box} [data-zw="mode"]').value`), "moisture");
+  assert.equal(await ev(`return !!T.q('${box} .pl-when, ${box} [data-ztime], ${box} [type="date"], ${box} .pl-hourgrid')`), false);
+  assert.doesNotMatch(await ev(`return T.text('${box}')`), /Watering times/);
+  // on a schedule: a date picker, how often, and time pickers
+  await ev(`T.setZ(1, "mode", "schedule")`);
+  await waitFor(`T.q('${box} [data-zw="startDate"]')`, "the date picker");
+  assert.equal(await ev(`return T.q('${box} [data-zw="startDate"]').type`), "date");
+  assert.deepEqual(await ev(`return T.qa('${box} [data-ztime]').map(t => [t.type, t.value])`), [["time", "07:00"], ["time", "19:00"]]);
+  // a time picker snaps to the hour
+  await ev(`const t = T.q('${box} [data-ztime="1"]'); t.value = "13:30"; t.dispatchEvent(new Event("change", { bubbles: true }))`);
+  assert.deepEqual(await ev(`return T.qa('${box} [data-ztime]').map(t => t.value)`), ["07:00", "13:00"]);
+  await ev(`T.click('${box} [data-ztimeadd]')`);
+  assert.equal(await ev(`return T.qa('${box} [data-ztime]').length`), 3);
+  await ev(`T.click('${box} [data-ztimedel="0"]')`);
+  await ev(`T.setZ(1, "startDate", "2027-03-01"); T.setZ(1, "everyDays", 3)`);
+  await ev(`T.saveZ(1)`);
+  await waitFor(`pl.settings.zones.find(z => z.zone === 1).mode === "schedule"`, "the save");
+  const z1 = await ev(`return T.zoneSettings(1)`);
+  assert.deepEqual([z1.wateringHours, z1.startDate, z1.everyDays], [[13, 19], "2027-03-01", 3]);
+  assert.deepEqual((await ev(`return T.zoneSettings(2)`)).wateringHours, [7, 19]);   // zone 2 keeps its own
+  assert.match(await ev(`return T.text('${box} .pl-times')`), /Waters at 1 pm, 7 pm, starting Mar 1, every 3 days/);
+  // on a schedule with no times: marked in red, nothing sent
+  await ev(`T.click('${box} [data-ztimedel="0"]'); T.click('${box} [data-ztimedel="0"]')`);
+  await ev(`T.saveZ(1)`);
+  assert.equal(await ev(`return T.q('${box} [data-ztimeadd]').getAttribute("aria-invalid")`), "true");
+  assert.deepEqual((await ev(`return T.zoneSettings(1)`)).wateringHours, [13, 19]);
+  await ev(`T.click('[data-zdiscard="1"]')`);
+  await ev(`T.setZ(1, "mode", "moisture"); T.saveZ(1)`);
+  await waitFor(`pl.settings.zones.find(z => z.zone === 1).mode === "moisture"`);
+});
+
+test("a zone's other settings (battery, water drum warning, readings, reports) save with Save; no tank name box", async () => {
+  assert.equal(await ev(`return !!T.q('[data-zw="tankName"]')`), false);
+  assert.doesNotMatch(await ev(`return T.text("#pl-zones")`), /rain tank|Name of tank/i);
+  assert.equal(await ev(`return T.q('.pl-zbox[data-zone="1"] [data-zw="wakeMinutes"]').value`), "60");   // a reading every hour
+  await ev(`T.setZ(1, "minBattery", 30); T.setZ(1, "warnAtWaterings", 2); T.setZ(1, "wakeMinutes", 30); T.setZ(1, "reportEveryWakes", 4)`);
+  await ev(`T.saveZ(1)`);
+  await waitFor(`pl.settings.zones.find(z => z.zone === 1).minBattery === 30`);
+  const s = (await ev(`return T.planter()`)).settings, z1 = s.zones[0], z2 = s.zones[1];
+  assert.deepEqual([z1.minBattery, z1.warnAtWaterings, z1.wakeMinutes, z1.reportEveryWakes, s.tanks[0].name], [30, 2, 30, 4, "Water drum"]);
+  assert.deepEqual([z2.minBattery, z2.wakeMinutes], [25, 60]);        // zone 2 keeps its own
+  assert.deepEqual([s.wakeMinutes, s.reportEveryWakes], [30, 3]);    // the board goes at the most frequent zone's pace
 });
 
 test("status boxes and the moisture and temperature chart", async () => {
@@ -250,6 +289,7 @@ test("presets: use one, edit one, add and delete your own", async () => {
   assert.equal(await ev(`return T.modal()`), false);
   // changing that zone's watering by hand: it no longer follows the preset
   await ev(`T.setZ(1, "ml", 320)`);
+  await ev(`T.saveZ(1)`);
   await waitFor(`!cmp.zonePresets["1"]`, "the preset label to go");
 });
 
@@ -285,7 +325,8 @@ test("a plant's box: Harvest, Record a loss and Remove", async () => {
 test("plant journey: set stages from the icons, with questions first", async () => {
   const kale = await ev(`return T.plant("Kale", 1).id`);
   await ev(`T.click('[data-planting="${kale}"] [data-journey]')`);
-  await waitFor(`!T.q("#pl-journey").hidden && jData && T.q(".pl-stgs")`, "the journey");
+  await waitFor(`!T.q("#pl-jmodal").hidden && jData && T.q(".pl-stgs")`, "the journey");
+  assert.equal(await ev(`return T.q("#pl-water").hidden`), false);   // a pop-up over the page, not a page of its own
   assert.equal(await ev(`return T.q("#pl-tab-water").getAttribute("aria-selected")`), "true");
   assert.match(await ev(`return T.text(".pl-jhead")`), /Kale · 3 plants.*Zone 1 · Front bed · Auto planter/);
   assert.match(await ev(`return T.text(".pl-jcmp")`), /Kale · zone 2 · Back bed \(Normal garden\)/);
@@ -355,7 +396,8 @@ test("plant journey: the ? explains the usual pace and lets you change it", asyn
   assert.match(await ev(`return T.mtext()`), /built-in: day 7/);
   await ev(`T.click("[data-pace-reset]")`);
   await waitFor(`!T.modal() && !jData.paceCustom`);
-  await ev(`T.click("[data-jback]")`);
+  await ev(`T.click("[data-jclose]")`);
+  assert.equal(await ev(`return T.q("#pl-jmodal").hidden`), true);
   assert.equal(await ev(`return T.q("#pl-water").hidden`), false);
 });
 
@@ -431,7 +473,7 @@ test("Compare: only Year to date and All time; groups A to Z; the planter's colu
   await ev(`T.click('[data-ccat="cost"]'); T.click('[data-ccat="conditions"]')`);
   assert.equal(await ev(`return T.qa("#cmp-impact tbody tr").length`), 10);
   assert.ok(await ev(`return T.q("#cmp-impact table").classList.contains("pl-stripe")`));  // every other column shaded
-  assert.equal(await ev(`return !!T.q("#cmp-results") && T.q(".cmp-green") !== null`), true);
+  assert.equal(await ev(`return !!T.q("#cmp-results") && T.q(".cmp-green") === null`), true);   // the light colorway, not dark green
 });
 
 test("Results: groups fold (first open), and remember it this visit", async () => {
@@ -605,8 +647,10 @@ test("Connections: SD card first; the one you pick opens and is remembered", asy
 
 // ---------------------------------------------------------------- Garden identification -> planter zones
 test("Garden identification: garden kinds first, add a pest to a zone, and it counts in the zone, Compare and Log", async () => {
-  await ev(`await fetch("/api/field/sample", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }); localStorage.setItem("commune.fieldCat", '"all"'); localStorage.setItem("commune.fieldTab", '"identified"'); await refresh(); location.hash = "#field";`);
+  await ev(`await fetch("/api/field/sample", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }); localStorage.setItem("commune.fieldCat", '"all"'); await refresh(); location.hash = "#field";`);
   await waitFor(`!T.q("#step-field").hidden && T.qa("#field-list .find").length > 0 && !!cmp`, "the Garden identification page");
+  assert.equal(await ev(`return fieldTab`), "needs");     // Garden ID opens on Needs identification
+  await ev(`T.click('#field-tabs [data-tab="identified"]')`);
   assert.equal(await ev(`return T.text("#step-field h2")`), "Garden identification");
   assert.equal(await ev(`return T.text("#field-btn .btn-label")`), "Garden ID");
   // the filters: garden kinds first, each with its count on this tab; other scans last
@@ -615,15 +659,20 @@ test("Garden identification: garden kinds first, add a pest to a zone, and it co
   assert.equal(await ev(`return T.text('#field-cats [data-cat="pest"] .chip-n')`), "1");
   await ev(`T.click('#field-cats [data-cat="pest"]')`);
   await waitFor(`T.qa("#field-list .find").length === 1`, "only the pest");
-  assert.match(await ev(`return T.text("#field-list .find")`), /Pest.*Black-tailed deer.*Not in a planter zone yet/);
+  assert.match(await ev(`return T.text("#field-list .find")`), /Pest.*Black-tailed deer.*Not in the planter yet/);
+  assert.ok(await ev(`return !!T.q("#field-list .find .zone-tag.none .pl-dot.pl-dot-none")`));   // an empty grey dot: not in any zone
   assert.equal(await ev(`return store.get("commune.fieldCat")`), "pest");   // the kind you picked is remembered
   // other scans (languages, tech, first aid) have no zone button: they don't grow in a planter
   await ev(`T.click('#field-cats [data-cat="other"]')`);
   await waitFor(`T.qa("#field-list .find").length > 0 && T.qa("#field-list .find").every(f => !f.querySelector('[data-act="field-zone"]'))`, "other scans without a zone button");
 
-  // Add to a planter zone: a pop-up on this page, with the find's name and a suggested kind
+  // Add to planter: a pop-up on this page, with the find's name and a suggested kind
   await ev(`T.click('#field-cats [data-cat="pest"]')`);
   await waitFor(`T.qa("#field-list .find").length === 1`);
+  assert.equal(await ev(`return T.text('#field-list [data-act="field-zone"]')`), "Add to planter");
+  // the button sits inside the card with the same inset as the card's text, not against its edge
+  const inset = await ev(`const c = T.q("#field-list .find").getBoundingClientRect(), b = T.q('#field-list [data-act="field-zone"]').getBoundingClientRect(); return { right: c.right - b.right, bottom: c.bottom - b.bottom }`);
+  assert.ok(inset.right >= 12 && inset.bottom >= 12, JSON.stringify(inset));
   await ev(`T.click('#field-list [data-act="field-zone"]')`);
   await waitFor(`T.modal()`, "the pop-up");
   assert.equal(await ev(`return T.q("#step-field").hidden`), false);                    // still on Garden identification
@@ -633,8 +682,10 @@ test("Garden identification: garden kinds first, add a pest to a zone, and it co
   await ev(`T.fill({ zone: "2", count: 3, notes: "ate the kale tops" })`);
   await ev(`T.save()`);
   await waitFor(`!T.modal()`, "the pop-up to save");
-  assert.match(await ev(`return T.notice()`), /Black-tailed deer added to zone 2 as a pest/);
-  await waitFor(`/Seen 1 time in zone 2/.test(T.text("#field-list .find"))`, "the card to say where it was seen");
+  assert.match(await ev(`return T.notice()`), /Black-tailed deer added to Zone 2 · [^.]+? as a pest/);
+  await waitFor(`/Zone 2 · .+? seen 1 time/.test(T.text("#field-list .find"))`, "the card to say where it was seen");
+  // the zone as it looks on the Planter page: its coloured dot, then "Zone 2 · <its name>"
+  assert.equal(await ev(`return getComputedStyle(T.q("#field-list .find .zone-tag .pl-dot")).backgroundColor`), "rgb(192, 98, 42)");
   assert.equal(await ev(`return T.text('#field-list [data-act="field-zone"]')`), "Add again");
   let srv = await ev(`return T.server()`);
   const deer = srv.sightings.find(x => x.name === "Black-tailed deer");
@@ -652,7 +703,7 @@ test("Garden identification: garden kinds first, add a pest to a zone, and it co
   await ev(`T.fill({ zone: "1", kind: "growing" })`);
   await ev(`T.save()`);
   await waitFor(`!T.modal()`);
-  await waitFor(`/Growing in zone 1/.test(T.text("#field-list .find"))`, "the plant card to say it's growing");
+  await waitFor(`/Zone 1 · .+? growing/.test(T.text("#field-list .find"))`, "the plant card to say it's growing");
   assert.ok((await ev(`return T.planter()`)).growing["1"].some(g => g.name === "Common yarrow"));
   assert.equal((await ev(`return T.server()`)).sightings.length, 1);                    // not counted as a weed
 
@@ -689,6 +740,71 @@ test("Garden identification: garden kinds first, add a pest to a zone, and it co
   await waitFor(`!/Black-tailed deer/.test(T.text("#log-list"))`, "both deleted");
   assert.equal((await ev(`return T.server()`)).sightings.length, 0);
   await ev(`plMoreOpen.changes = false; T.click('[data-lview="metrics"]'); T.click('[data-pltab="water"]')`);
+});
+
+test("Garden ID: Resolved? asks how a problem in a zone ended, with what you did (up to 200 words), in red until it's filled in", async () => {
+  await ev(`await cmpAct({ action: "add", kind: "sighting", record: { zone: 1, name: "Black-tailed deer", kind: "pest", date: cmpToday(), find: { upload: "commune-sample", entry: "a-001" } } });
+    store.set("commune.fieldCat", "pest"); fieldCat = "pest"; location.hash = "#field";`);
+  await waitFor(`!T.q("#step-field").hidden`, "Garden ID");
+  await ev(`T.click('#field-tabs [data-tab="identified"]')`);   // the deer is identified
+  await waitFor(`!!T.q('#field-list [data-act="field-resolve"]')`, "the Resolved? button");
+  assert.equal(await ev(`return T.text('#field-list [data-act="field-resolve"]')`), "Resolved?");
+  await ev(`T.click('#field-list [data-act="field-resolve"]')`);
+  await waitFor(`T.modal()`, "the pop-up");
+  assert.equal(await ev(`return T.mtitle()`), "Is Black-tailed deer resolved?");
+  assert.deepEqual(await ev(`return T.qa("#pl-mform input[name=how]").map(r => r.closest("label").textContent.trim())`),
+    ["It went away on its own", "I did something to fix it", "It was never solved, and it ended in a loss"]);
+  assert.equal(await ev(`return T.q("[data-field=remedy]").hidden`), true);            // the box shows only for "I fixed it"
+  // nothing picked: in red, nothing sent
+  await ev(`T.save()`);
+  await waitFor(`T.merr()`);
+  assert.ok(await ev(`const f = T.q("fieldset.pl-how"); return f.classList.contains("has-error") && /Pick what happened to it/.test(f.textContent)`));
+  // I fixed it: the box appears, and must say what you did, in 200 words or fewer
+  await ev(`const r = T.q('#pl-mform input[name=how][value="fixed"]'); r.checked = true; r.dispatchEvent(new Event("change", { bubbles: true }))`);
+  assert.equal(await ev(`return T.q("[data-field=remedy]").hidden`), false);
+  assert.equal(await ev(`return T.q("fieldset.pl-how").classList.contains("has-error")`), false);
+  await ev(`T.save()`);
+  await waitFor(`T.merr()`);
+  assert.equal(await ev(`return T.ferr("remedy")`), "Type what you did to fix it, like: sprayed neem oil every 3 days.");
+  await ev(`const t = T.q("#pl-mform textarea[name=remedy]"); t.value = "word ".repeat(201); t.dispatchEvent(new Event("input", { bubbles: true }))`);
+  assert.equal(await ev(`return T.text("#pl-words")`), "201 of 200 words");
+  assert.ok(await ev(`return T.q("#pl-words").classList.contains("err-text")`));
+  await ev(`T.save()`);
+  await waitFor(`/201 words now/.test(T.ferr("remedy"))`);
+  assert.equal(await ev(`return T.ferr("remedy")`), "Keep it to 200 words or fewer. It's 201 words now.");
+  assert.equal((await ev(`return T.server()`)).sightings.find(x => x.name === "Black-tailed deer").resolved, null);   // nothing sent yet
+  await ev(`const t = T.q("#pl-mform textarea[name=remedy]"); t.value = "Put up a 6 ft fence around the bed"; t.dispatchEvent(new Event("input", { bubbles: true }))`);
+  await ev(`T.save()`);
+  await waitFor(`!T.modal()`, "the pop-up to save");
+  assert.match(await ev(`return T.notice()`), /Black-tailed deer marked resolved: you fixed it/);
+  await waitFor(`/Resolved: you fixed it/.test(T.text("#field-list .find"))`, "the card to say it's resolved");
+  assert.equal(await ev(`return !!T.q('#field-list [data-act="field-resolve"]')`), false);   // nothing open any more
+  const srv = await ev(`return T.server()`);
+  const deer = srv.sightings.find(x => x.name === "Black-tailed deer");
+  assert.deepEqual([deer.resolved.how, deer.resolved.remedy], ["fixed", "Put up a 6 ft fence around the bed"]);
+  assert.equal(srv.metrics.rows.find(r => r.id === "fixedShare")[deer.bed], 100);
+  await ev(`await cmpAct({ action: "delete", kind: "sighting", id: ${JSON.stringify(deer.id)} }); store.set("commune.fieldCat", "all"); fieldCat = "all";`);
+});
+
+test("Planter page: every harmful thing in a zone has Resolved?, even one logged by hand; helpful visitors don't", async () => {
+  await ev(`await cmpAct({ action: "add", kind: "sighting", record: { zone: 1, name: "Slugs", kind: "pest", date: cmpToday() } });
+    await cmpAct({ action: "add", kind: "sighting", record: { zone: 1, name: "Bees", kind: "helpful", date: cmpToday() } });`);
+  await load();
+  await ev(`T.click('[data-pltab="water"]')`);
+  await openZones(1);
+  const row = n => `[...T.qa('.pl-zbox[data-zone="1"] .pl-seen li')].find(li => li.textContent.includes("${"${n}"}"))`;
+  await waitFor(`!!${row("Slugs").replace("${n}", "Slugs")}`, "the slugs row");
+  assert.equal(await ev(`return !!${row("Slugs").replace("${n}", "Slugs")}.querySelector("[data-resolve]")`), true);
+  assert.equal(await ev(`return !!${row("Bees").replace("${n}", "Bees")}.querySelector("[data-resolve]")`), false);
+  await ev(`${row("Slugs").replace("${n}", "Slugs")}.querySelector("[data-resolve]").click()`);
+  await waitFor(`T.modal()`);
+  assert.equal(await ev(`return T.mtitle()`), "Is Slugs resolved?");
+  await ev(`const r = T.q('#pl-mform input[name=how][value="own"]'); r.checked = true; r.dispatchEvent(new Event("change", { bubbles: true }))`);
+  await saveModal();
+  await waitFor(`/Slugs.*resolved/.test(${row("Slugs").replace("${n}", "Slugs")}.textContent)`, "the row to say resolved");
+  const srv = await ev(`return T.server()`);
+  assert.equal(srv.sightings.find(x => x.name === "Slugs").resolved.how, "own");
+  for (const x of srv.sightings.filter(x => ["Slugs", "Bees"].includes(x.name))) await ev(`await cmpAct({ action: "delete", kind: "sighting", id: ${JSON.stringify(x.id)} })`);
 });
 
 test("pop-ups close with Cancel, ×, Escape or a click outside", async () => {

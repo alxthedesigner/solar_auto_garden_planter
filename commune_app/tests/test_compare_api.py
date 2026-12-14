@@ -1,6 +1,6 @@
 """API tests for the Compare tab: the real Commune server, called over HTTP like the page does.
 
-Run from commune_offline_community_suite/:  python3 -m unittest discover -s tests -v
+Run from commune_app/:  python3 -m unittest discover -s tests -v
 """
 
 import datetime

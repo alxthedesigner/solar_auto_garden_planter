@@ -88,12 +88,13 @@ window.T = {
   settled: async () => { await plSaving; },
   zone: n => document.querySelector('.pl-zbox[data-zone="' + n + '"]'),
   setZ(zone, field, value) {
-    const el = document.querySelector('.pl-zbox[data-zone="' + zone + '"] [data-zf="' + field + '"]');
+    const el = document.querySelector('.pl-zbox[data-zone="' + zone + '"] [data-zf="' + field + '"], .pl-zbox[data-zone="' + zone + '"] [data-zw="' + field + '"]');
     if (!el) throw new Error("no zone field " + field);
     if (el.type === "checkbox") el.checked = !!value; else el.value = value;
     el.dispatchEvent(new Event("change", { bubbles: true }));
   },
-  setS(name, value) { const el = document.querySelector('#pl-settings [name="' + name + '"]'); el.value = value; el.dispatchEvent(new Event("change", { bubbles: true })); },
+  // a zone's water schedule is sent only when its Save is pressed
+  saveZ(zone) { const b = document.querySelector('[data-zsavebtn="' + zone + '"]'); if (!b) throw new Error("no Save for zone " + zone); b.click(); },
   server: async () => { await plSaving; return (await fetch("/api/planter/compare?all=1")).json(); },
   planter: async () => { await plSaving; return (await fetch("/api/planter")).json(); },          // after any save on its way
   zoneSettings: async z => { await plSaving; return (await (await fetch("/api/planter")).json()).settings.zones.find(x => x.zone === z); },

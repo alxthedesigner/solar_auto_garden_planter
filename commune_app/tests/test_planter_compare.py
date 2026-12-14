@@ -1,6 +1,6 @@
 """Unit tests for planter_compare.py: the auto planter vs. normal garden comparison.
 
-Run from commune_offline_community_suite/:  python3 -m unittest discover -s tests -v
+Run from commune_app/:  python3 -m unittest discover -s tests -v
 (or tests/run_tests.sh, which also runs the API and browser tests).
 """
 

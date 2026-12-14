@@ -23,7 +23,7 @@ const CMP_STAGE = { seed: "Seed", sprout: "Sprout", seedling: "Seedling", saplin
   flowering: "Flowering", fruiting: "Fruiting", harvesting: "Harvesting", finished: "Finished" };
 const CMP_CAUSE = { pests: "Pests", disease: "Mold, blight or other disease", heat: "Heat", cold: "Cold or frost", dry: "Too dry",
   "too-wet": "Too wet", animals: "Animals", other: "Not sure" };
-const CMP_TASK = { watering: "Watering", refilling: "Refilling the drum", weeding: "Weeding", checking: "Checking", harvesting: "Harvesting",
+const CMP_TASK = { watering: "Watering", refilling: "Refilling the water drum", weeding: "Weeding", checking: "Checking", harvesting: "Harvesting",
   planting: "Planting", fixing: "Fixing", other: "Other" };
 const CMP_COST = { hardware: "Hardware (bought once)", supplies: "Supplies (seeds, soil, fertilizer, water bill)", replacement: "Replacement part (every few years)" };
 const CMP_SRC_W = { "": "The bed's usual water", rain: "Rainwater", city: "City water", well: "Well water" };
@@ -115,7 +115,7 @@ async function loadCompare() {
 function plNeedCompare() {
   if ((!cmp || (S?.planter?.rev ?? null) !== cmpRev) && !cmpLoading && !cmpErr) loadCompare();
 }
-async function plReloadCompare() { cmpErr = ""; await loadCompare(); logStale = true; if (plTab === "journey") await loadJourney(); }
+async function plReloadCompare() { cmpErr = ""; await loadCompare(); logStale = true; if (plJourneyOpen()) await loadJourney(); }
 async function loadLog() {
   logLoading = true;
   try { logV = await api(`/api/planter/compare?${plSpanQuery(plSpanRange(logSpan))}`); logStale = false; }
@@ -127,7 +127,7 @@ async function loadJourney() {
   if (!plJourneyId) return;
   jLoading = true;
   try { jData = await api(`/api/planter/journey?id=${encodeURIComponent(plJourneyId)}`); }
-  catch (e) { notice(esc(e.message), "error"); plGoTab("water"); }
+  catch (e) { notice(esc(e.message), "error"); plCloseJourney(); }
   jLoading = false;
   render();
 }
@@ -139,7 +139,7 @@ async function cmpAct(body, ok) {
     cmpRev = S?.planter?.rev ?? null;
     logStale = true;
     if (ok) plFlash(ok);
-    if (plTab === "journey") await loadJourney();
+    if (plJourneyOpen()) await loadJourney();
     render();
     return true;
   } catch (e) {
@@ -157,17 +157,16 @@ const plServerMsg = m => /^Unknown (kind of record|action)$/.test(m)
 // ---------------------------------------------------------------- tabs
 function plGoTab(t) {
   plTab = t;
-  if (t !== "journey") plStore.set("commune.plTab", t);
+  plStore.set("commune.plTab", t);
   render();
 }
 function renderPlTabs() {
-  const shown = plTab === "journey" ? "water" : plTab;
+  const shown = plTab;
   $$("#pl-tabs [data-pltab]").forEach(b => {
     const on = b.dataset.pltab === shown;
     b.setAttribute("aria-selected", on); b.setAttribute("aria-pressed", on); b.tabIndex = on ? 0 : -1;
   });
   $("#pl-water").hidden = plTab !== "water";
-  $("#pl-journey").hidden = plTab !== "journey";
   $("#pl-compare").hidden = plTab !== "compare";
   $("#pl-log").hidden = plTab !== "log";
   const btns = LOG_KINDS.map(([k, l]) => `<button type="button" class="pl-logbtn" data-log="${k}">${l}</button>`).join("");
@@ -268,8 +267,8 @@ function renderPlChanges() {
   const all = cmp.changelog;
   const list = plTen("changes", all);
   const html = all.length ? `<ul class="pl-changes">${list.map(c => `<li data-change="${esc(c.key)}">
-      <span class="muted">${esc(plShortDate(c.date))}</span><span><span class="pill ${c.kind === "loss" || c.kind === "sighting" ? "warn" : c.kind === "harvest" || c.kind === "planting" ? "on-soft" : ""}">${esc(c.kindLabel)}</span></span>
-      <span><b>${esc(c.text)}</b><br><small class="muted">${esc(c.where || "")}</small></span>
+      <span class="muted">${esc(plShortDate(c.date))}</span><span><span class="pill ${c.kind === "loss" || c.kind === "sighting" ? "warn" : c.kind === "harvest" || c.kind === "planting" || c.kind === "resolved" ? "on-soft" : ""}">${esc(c.kindLabel)}</span></span>
+      <span><b>${esc(c.text)}</b><br><small class="muted">${c.zone ? `${zoneTag(c.zone)} · ${esc(String(c.where || "").split(" · ").pop())}` : esc(c.where || "")}</small></span>
       <span class="row-actions">${c.record ? `<button type="button" class="btn small" data-cedit="${esc(c.record)}" data-id="${esc(c.rid)}">Edit</button>
         <button type="button" class="btn small ghost danger" data-cdel="${esc(c.record)}" data-id="${esc(c.rid)}">Delete</button>` : ""}</span></li>`).join("")}</ul>
       ${plMoreBtn("changes", all.length)}`
@@ -316,8 +315,20 @@ function renderPlEmails() {
 function plOpenJourney(id) {
   plMoreOpen.diary = false;
   plJourneyId = id; jData = null; jView = "growth"; jSel = null;
-  plGoTab("journey");
+  sigs.plJourney = null;
+  $("#pl-jmodal").hidden = false;
+  document.body.classList.add("pl-noscroll");
+  render();
+  $("#pl-jmodal .pl-jclose").focus();
   loadJourney();
+}
+const plJourneyOpen = () => !$("#pl-jmodal").hidden;
+function plCloseJourney() {
+  if (!plJourneyOpen()) return;
+  $("#pl-jmodal").hidden = true;
+  document.body.classList.remove("pl-noscroll");
+  plJourneyId = null; jData = null;
+  render();
 }
 function renderPlJourney() {
   if (!jData) { if (changed("plJourney", "loading")) $("#pl-journey").innerHTML = `<p class="empty">Loading the plant's journey…</p>`; return; }
@@ -349,8 +360,7 @@ function renderPlJourney() {
   const short = { growth: "growth", moisture: "moisture and temperature", harvest: "harvest" }[jView];
   const imps = plImplications(J, note).filter(i => i.view === jView || i.view === "all");
   const diary = cmp.changelog.filter(c => c.pid === me.id || (!c.pid && ((c.zone && c.zone === me.zone) || (!c.zone && c.bed === me.bed))));
-  const html = `<div><button type="button" class="btn small ghost" data-jback>← Back to Watering</button></div>
-    <div class="pl-head pl-jhead"><div><span class="eyebrow">Plant journey</span><h3 class="pl-h1">${esc(me.crop)} · ${plural(me.left, "plant", "plants")}</h3>
+  const html = `<div class="pl-head pl-jhead"><div><span class="eyebrow">Plant journey</span><h3 class="pl-h1">${esc(me.crop)} · ${plural(me.left, "plant", "plants")}</h3>
       <p class="muted"><span class="pl-dot" style="background:${myColor}"></span>Zone ${me.zone ?? "–"} · ${esc(me.zoneName)} · ${esc(cmpBedName(me.bed))} · planted ${esc(plShortDate(me.planted))} (${plDays(me.age)} ago)</p></div>
       <div class="pl-jcmp"><small class="muted">Compared with</small><b>${pa ? `${esc(pa.crop)} · zone ${pa.zone ?? "–"} · ${esc(pa.zoneName)} (${esc(cmpBedName(pa.bed))})` : `No ${esc(me.crop.toLowerCase())} in the ${me.bed === "auto" ? "normal garden" : "auto planter"} yet`}</b></div></div>
     <section class="card"><div class="pl-head"><div><h3>Lifecycle</h3><p class="small muted">Click a stage to set where the plant is now.</p></div><span class="small muted" data-jnote>${esc(note)}</span></div>
@@ -474,7 +484,7 @@ function plModal(spec) {
   plModalState = { ...spec, opener: document.activeElement };
   const d = $("#pl-dialog");
   d.innerHTML = `<div class="pl-head"><h3 id="pl-modal-title">${esc(spec.title)}</h3><button type="button" class="icon-btn" data-mclose aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
-    ${spec.intro ? `<p class="muted">${esc(spec.intro)}</p>` : ""}${spec.warn ? `<div class="notice warn">${esc(spec.warn)}</div>` : ""}
+    ${spec.intro ? `<p class="muted">${esc(spec.intro)}</p>` : ""}${spec.introHtml || ""}${spec.warn ? `<div class="notice warn">${esc(spec.warn)}</div>` : ""}
     <form id="pl-mform" class="pl-mform" autocomplete="off" novalidate>${spec.body}
       <div class="notice error" id="pl-merr" hidden></div>
       ${spec.extra || ""}
@@ -614,7 +624,7 @@ function plKind(kind, ctx = {}) {
         { name: "ec", label: "Soil EC (mS/cm)", type: "number", step: "0.01", min: 0, max: 20, bad: "Soil EC must be from 0 to 20." }, { name: "pests", label: "Saw pests", type: "check" },
         { name: "disease", label: "Saw mold, blight or disease", type: "check" }, { name: "waterChecked", label: "Looked at the stored water", type: "check" },
         { name: "algae", label: "Algae in the water", type: "check" }, { name: "larvae", label: "Mosquito larvae in the water", type: "check" },
-        { name: "cleaned", label: "Cleaned the drum or can", type: "check" }, notes] };
+        { name: "cleaned", label: "Cleaned the water drum or can", type: "check" }, notes] };
     case "cost": return { title: "Cost", feeds: "Cost per lb, total cost, months to pay for itself",
       fields: [bedF, dateF("Date", "Pick the day it was bought."), { name: "item", label: "What", type: "text", placeholder: "like: potting soil", need: "Type what was bought, like potting soil." },
         { name: "amount", label: "Cost ($)", type: "number", step: "0.01", min: 0, need: "Type how much it cost in dollars, like 12.50.", bad: "The cost can't be less than $0." },
@@ -747,20 +757,77 @@ async function plSaveSighting(k, v, edit) {
     if (!pl) await loadPlanter();
     const key = `${v.findUpload}/${v.findEntry}`, cur = (pl?.growing?.[String(r.zone)] || []).map(g => g.find.upload + "/" + g.find.entry);
     if (!cur.includes(key)) await plGrow(r.zone, [...cur, key]);
-    say(`${r.name} is now linked as growing in zone ${r.zone}.`);
+    say(`${r.name} is now linked as growing in ${plZoneText(r.zone)}.`);
     return true;
   }
   const ok = await cmpAct(edit ? { action: "update", kind: "sighting", id: edit.id, record: r } : { action: "add", kind: "sighting", record: r });
-  if (ok) say(edit ? "Saved." : `${r.name} added to zone ${r.zone} as ${/^[aeiou]/.test(CMP_SIGHT_SHORT[r.kind]) ? "an" : "a"} ${CMP_SIGHT_SHORT[r.kind]}. It counts in the Compare and Log tabs.`);
+  if (ok) say(edit ? "Saved." : `${r.name} added to ${plZoneText(r.zone)} as ${/^[aeiou]/.test(CMP_SIGHT_SHORT[r.kind]) ? "an" : "a"} ${CMP_SIGHT_SHORT[r.kind]}. It counts in the Compare and Log tabs.`);
   return ok;
 }
 
-// "Add to a planter zone" on Garden identification: loads what the pop-up needs, then opens it on that page.
+// "Add to planter" on Garden identification: loads what the pop-up needs, then opens it on that page.
 async function plAddFind(find) {
   if (!cmp) { cmpErr = ""; await loadCompare(); }
   if (!cmp) { notice(esc(cmpErr || "Couldn't load the planter's zones."), "error"); return; }
   if (find.category === "plant" && !pl) await loadPlanter();
   plOpenLog("sighting", { find });
+}
+
+// "Resolved?" on Garden identification: how a pest, weed or other problem in a zone ended. It went away on its own, you
+// fixed it (and what you did, up to 200 words), or it was never solved and ended in a loss. Marks every open time it was
+// added to a zone as over, and counts in Compare ("Problems you fixed", "Problems that ended in a loss") and the Log.
+const PL_HOW = [["own", "It went away on its own"], ["fixed", "I did something to fix it"], ["loss", "It was never solved, and it ended in a loss"]];
+const plWords = s => (String(s || "").trim().match(/\S+/g) || []).length;
+async function plOpenResolve(find) {
+  if (!cmp) { cmpErr = ""; await loadCompare(); }
+  if (!cmp) { notice(esc(cmpErr || "Couldn't load the planter's zones."), "error"); return; }
+  const max = cmp.remedyWords || 200;
+  // find: a Garden ID find ({upload, entry}), or {ids} for problems logged on the Planter page
+  const mine = x => find.ids ? find.ids.includes(x.id) : x.find?.upload === find.upload && x.find?.entry === find.entry;
+  const zones = [...new Set(cmp.sightings.filter(x => mine(x) && x.kind !== "helpful" && !x.resolved).map(x => x.zone))].sort();
+  const counter = n => `${n} of ${max} words`;
+  plModal({
+    title: `Is ${find.name} resolved?`,
+    intro: `Tell Commune how it ended. That marks the problem as over, and shows over time whether what you do is working.`,
+    introHtml: zones.length ? `<p class="pl-resolve-zones">${zones.map(z => zoneTag(z)).join("")}</p>` : "",
+    feeds: "Problems you fixed, problems that ended in a loss (Compare), and the Log",
+    body: `<div class="pl-mgrid pl-resolve">
+      <fieldset class="label pl-how" tabindex="-1" data-field="how"><legend>What happened?</legend>
+        ${PL_HOW.map(([v, l]) => `<label class="pl-radio"><input type="radio" name="how" value="${v}"> ${esc(l)}</label>`).join("")}
+      </fieldset>
+      <label data-field="remedy" class="pl-remedy" hidden>What did you do to fix it?
+        <textarea name="remedy" rows="4" placeholder="like: sprayed neem oil every 3 days for two weeks"></textarea>
+        <small class="muted pl-words" id="pl-words">${counter(0)}</small></label>
+      <label data-field="date">When was it over?<input type="date" name="date" value="${cmpToday()}"></label>
+    </div>`,
+    submitLabel: "Save",
+    onChange: e => {
+      if (e.target.name !== "how") return;
+      clearFieldError(d$("fieldset.pl-how"));
+      d$("[data-field=remedy]").hidden = e.target.value !== "fixed";
+    },
+    onInput: e => {
+      if (e.target.name !== "remedy") return;
+      const n = plWords(e.target.value), w = d$("#pl-words");
+      w.textContent = counter(n);
+      w.classList.toggle("err-text", n > max);
+    },
+    onSubmit: async form => {
+      const how = form.querySelector("input[name=how]:checked")?.value || "", remedy = form.elements.namedItem("remedy").value.trim();
+      const date = form.elements.namedItem("date").value, n = plWords(remedy), errs = [];
+      if (!how) errs.push([d$("fieldset.pl-how"), "Pick what happened to it."]);
+      if (how === "fixed" && !remedy) errs.push([form.elements.namedItem("remedy"), "Type what you did to fix it, like: sprayed neem oil every 3 days."]);
+      if (how === "fixed" && n > max) errs.push([form.elements.namedItem("remedy"), `Keep it to ${max} words or fewer. It's ${n} words now.`]);
+      if (!date) errs.push([form.elements.namedItem("date"), "Pick the day it was over."]);
+      if (plShowErrors(errs)) return false;
+      const ok = await cmpAct({ action: "resolve", ...(find.ids ? { ids: find.ids } : { find: { upload: find.upload, entry: find.entry } }), how, remedy: how === "fixed" ? remedy : "", date });
+      if (ok) {
+        const m = `${find.name} marked resolved: ${{ own: "it went away on its own", fixed: "you fixed it", loss: "it ended in a loss" }[how]}. It counts in the Planter's Compare and Log tabs.`;
+        step() === "planter" ? plFlash(m) : notice(esc(m));
+      }
+      return ok;
+    },
+  });
 }
 
 // Watering presets, inside "Add a crop": pick one and the zone's watering fills in; edit them, or add your own.
@@ -887,7 +954,7 @@ const CMP_SETTINGS = [
   { name: "ecHigh", label: "Healthy EC to (mS/cm)", type: "number", step: "0.05", min: 0 },
   { name: "heatF", label: "A hot day is at least (°F)", type: "number", step: "1" },
   { name: "freezeF", label: "A freezing day is at most (°F)", type: "number", step: "1" },
-  { name: "drumGal", label: "Rain drum size (gallons)", type: "number", step: "0.1", min: 0 }];
+  { name: "drumGal", label: "Water drum size (gallons)", type: "number", step: "0.1", min: 0 }];
 function plOpenSettings(which) {
   if (which === "beds") {
     const fields = cmp.beds.flatMap(b => [{ name: `${b.bed}-name`, label: `${b.bed === "auto" ? "Auto planter" : "Normal garden"}: name`, type: "text", need: `Give the ${b.bed === "auto" ? "auto planter" : "normal garden"} a name.` },
@@ -896,7 +963,7 @@ function plOpenSettings(which) {
       { name: `${b.bed}-soilProbe`, label: "The planter's soil temperature probe is in this bed", type: "check" }]);
     const vals = Object.fromEntries(cmp.beds.flatMap(b => [[`${b.bed}-name`, b.name], [`${b.bed}-areaSqFt`, b.areaSqFt], [`${b.bed}-waterSource`, b.waterSource], [`${b.bed}-soilProbe`, b.soilProbe]]));
     return plModal({ title: "Beds", intro: "Which zone is in which bed is set with the pencil on each zone's box (Watering tab).",
-      body: `<div class="pl-mgrid">${fields.map(f => plField(f, vals[f.name])).join("")}</div><p class="small muted">${cmp.beds.map(b => `${esc(b.name)}: ${b.zones.length ? `zone ${b.zones.join(", ")}` : "no zones yet"}`).join(" · ")}</p>`, fields,
+      body: `<div class="pl-mgrid">${fields.map(f => plField(f, vals[f.name])).join("")}</div><p class="small muted">${cmp.beds.map(b => `${esc(b.name)}: ${b.zones.length ? b.zones.map(z => zoneTag(z)).join(" ") : zoneNone("no zones yet")}`).join("<br>")}</p>`, fields,
       onSubmit: async form => { const v = plRead(form, fields);
         return cmpAct({ action: "beds", beds: cmp.beds.map(b => ({ bed: b.bed, zones: b.zones, name: v[`${b.bed}-name`], areaSqFt: v[`${b.bed}-areaSqFt`], waterSource: v[`${b.bed}-waterSource`], soilProbe: v[`${b.bed}-soilProbe`] })) }, "Beds saved."); } });
   }
@@ -921,7 +988,7 @@ $("#pl-tabs").addEventListener("click", e => {
 });
 $("#pl-tabs").addEventListener("keydown", e => {  // arrow keys move between the tabs
   if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-  const order = ["water", "compare", "log"], i = order.indexOf(plTab === "journey" ? "water" : plTab);
+  const order = ["water", "compare", "log"], i = order.indexOf(plTab);
   plGoTab(order[(i + (e.key === "ArrowRight" ? 1 : order.length - 1)) % order.length]);
   $(`#pl-tab-${plTab}`).focus();
 });
@@ -942,8 +1009,9 @@ $("#step-planter").addEventListener("click", async e => {
   const q = sel => t.closest(sel);
   let b;
   if ((b = q("[data-log]"))) return plOpenLog(b.dataset.log, { pid: b.dataset.pid, zone: b.dataset.zone });
+  if ((b = q("[data-resolve]"))) return plOpenResolve({ ids: b.dataset.resolve.split(","), name: b.dataset.name });
   if ((b = q("[data-journey]"))) return plOpenJourney(b.dataset.journey);
-  if (q("[data-jback]")) return plGoTab("water");
+  if (q("[data-jclose]") || t === $("#pl-jmodal")) return plCloseJourney();
   if ((b = q("[data-stage]"))) return plOpenLog("stage", { pid: jData.me.id, stage: b.dataset.stage });
   if ((b = q("[data-jview]"))) { jView = b.dataset.jview; render(); return; }
   if ((b = q("[data-jsel]"))) { const pick = new Set(jSel ?? ["me", "partner"]); pick.has(b.dataset.jsel) ? pick.delete(b.dataset.jsel) : pick.add(b.dataset.jsel); jSel = pick; render(); return; }
@@ -1006,6 +1074,7 @@ $("#pl-modal").addEventListener("click", async e => {
   if (st.onClick) await st.onClick(e);
 });
 $("#pl-modal").addEventListener("change", e => { plModalState?.onChange?.(e); });
+$("#pl-modal").addEventListener("input", e => { plModalState?.onInput?.(e); });
 $("#pl-modal").addEventListener("keydown", e => { if (e.key === "Escape") plCloseModal(); });
 $("#pl-modal").addEventListener("submit", async e => {
   e.preventDefault();
@@ -1019,3 +1088,7 @@ $("#pl-modal").addEventListener("submit", async e => {
   try { if (await st.onSubmit(e.target)) plCloseModal(); }
   finally { if (btn && document.contains(btn)) btn.disabled = false; }
 });
+
+// The journey pop-up closes with Escape too (unless one of its own pop-ups is open on top of it).
+// (Caught before the small pop-up's own Escape closes it, so one Escape closes one pop-up.)
+document.addEventListener("keydown", e => { if (e.key === "Escape" && plJourneyOpen() && $("#pl-modal").hidden) plCloseJourney(); }, true);

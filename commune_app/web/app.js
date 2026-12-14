@@ -31,7 +31,7 @@ const ESSENTIALS = ["zimgit-medicine_en", "irp.fas.org_en_military-medicine", "w
   "ham.stackexchange.com_en_all", "mechanics.stackexchange.com_en_all", "ifixit_en_all"];
 const STEPS = ["home", "pick", "drive", "build", "field", "planter"];
 
-// Commune's own starter packages. They show on the landing page until the person stars their own favorites.
+// Commune's own starter packages, listed under Packages next to the ones the person saves.
 const COMMUNE_PACKS = [
   { id: "commune-outage", builtin: true, name: "Outage kit", sites: [],
     description: "For power, internet and phone outages: first aid, safe water, food storage, disaster recovery, ham radio and off-grid power.",
@@ -192,12 +192,13 @@ let lastDepth = navDepth();
 window.addEventListener("hashchange", () => {
   if (history.state?.depth == null) history.replaceState({ depth: lastDepth + 1 }, "");
   lastDepth = navDepth();
+  if (step() === "field") fieldTab = "needs";  // opening Garden ID starts on Needs identification
   render(); window.scrollTo(0, 0);
 });
 const PARENT = { pick: "home", drive: "pick", build: "drive", field: "home", planter: "home" };
 $("#back-btn").onclick = () => { if (navDepth() > 0) history.back(); else location.hash = "#" + (PARENT[step()] || "home"); };
 
-// On the landing page, the Planter, Garden ID and Database buttons sit above "Explore Topics", with their
+// On the landing page, the Planter, Garden ID and Database buttons sit under the title, with their
 // names; on every other page they're back in the top bar. The same buttons move, so their badges and pop-ups go with them.
 const NAV_MOVE = ["#planter-btn", "#field-btn", "#topics-btn"];
 function placeNavButtons(home) {
@@ -206,6 +207,36 @@ function placeNavButtons(home) {
   const before = home ? null : $("#queue-btn");
   NAV_MOVE.forEach(id => to.insertBefore($(id), before));
 }
+
+// The page tabs (Planter's Watering | Compare | Log, Garden ID's Needs identification | Identified) and the top bar's
+// buttons are each one track with a mint highlight that slides to the one you pick, and glows once it's there.
+// The top bar's highlight sits on the pop-up that's open, else on the page you're on (none on other pages).
+const SLIDE_TABS = [["#pl-tabs", bar => bar.querySelector('button[aria-pressed="true"]')], ["#field-tabs", bar => bar.querySelector('button[aria-pressed="true"]')],
+  [".head-actions", bar => bar.querySelector('.nav-btn[aria-expanded="true"]') || bar.querySelector('.nav-btn[aria-current="page"]')]];
+function slideTabs() {
+  SLIDE_TABS.forEach(([sel, pick]) => {
+    const bar = $(sel), on = bar && pick(bar);
+    const old = bar?.querySelector(":scope > .seg-glider");
+    if (old) old.classList.toggle("gone", !on);
+    if (!bar || !on || !bar.offsetWidth) return;
+    let g = old;
+    const pos = { x: on.offsetLeft, y: on.offsetTop, w: on.offsetWidth, h: on.offsetHeight };
+    const place = p => Object.assign(g.style, { transform: `translate(${p.x}px, ${p.y}px)`, width: p.w + "px", height: p.h + "px" });
+    if (!g) {  // new, or the tabs were redrawn: start where the highlight was, so it still slides
+      g = document.createElement("span"); g.className = "seg-glider"; g.setAttribute("aria-hidden", "true");
+      bar.prepend(g);
+      g.style.transition = "none"; place(bar._glide || pos); g.offsetWidth; g.style.transition = "";
+    }
+    const moved = bar._glide && (bar._glide.x !== pos.x || bar._glide.y !== pos.y || bar._glide.w !== pos.w);
+    place(pos);
+    if (moved) { g.classList.remove("landed"); clearTimeout(bar._glow); bar._glow = setTimeout(() => g.classList.add("landed"), 300); }
+    else g.classList.add("landed");
+    bar._glide = pos;
+  });
+}
+window.addEventListener("resize", () => slideTabs());
+// The top bar changes outside render too (a pop-up opening or closing, the page buttons moving to the landing page).
+new MutationObserver(() => slideTabs()).observe($(".head-actions"), { subtree: true, childList: true, attributes: true, attributeFilter: ["aria-expanded", "aria-current"] });
 
 function render() {
   if (!S) return;
@@ -228,12 +259,12 @@ function render() {
   else if (st === "planter") renderPlanterStep();  // planter.js
   else renderBuildStep();
   renderPlanterHeader(st);
+  slideTabs();
   renderQDock(st);
-  $("#bar").hidden = st !== "home";  // the queue bar is only on the landing page; other steps use the Queue button
-  if (st === "home") renderBar(st);
   if ($("#downloads").open) renderAllJobs();
   if ($("#drives-pop").open) renderDrivesPop();
   if ($("#preview").open) renderPreviewAction();
+  if ($("#lib-info").open) renderLibInfo();
   if ($("#qa").open) renderQA();
   if ($("#packages").open) renderPackages();
   if ($("#queue").open) renderQueue();
@@ -274,9 +305,6 @@ function renderHeader(st) {
   $("#field-btn").setAttribute("aria-label", "Garden identification" + (need ? `, ${plural(need, "find needs", "finds need")} identifying` : ""));
   if (st === "field") $("#field-btn").setAttribute("aria-current", "page"); else $("#field-btn").removeAttribute("aria-current");
   if (st === "pick") $("#topics-btn").setAttribute("aria-current", "page"); else $("#topics-btn").removeAttribute("aria-current");
-  // The page's name under the Commune title. Download and Build & test are part of the Database.
-  const pageName = { pick: "Database", drive: "Database", build: "Database", field: "Garden identification", planter: "Planter" }[st] || "";
-  $("#page-name").textContent = pageName; $("#page-name").hidden = !pageName;
 }
 
 // ------------------------------------------------------------------ step 2: choose a drive
@@ -339,8 +367,8 @@ function setDriveMode(m) {
   driveMode = m; store.set("commune.driveMode", m); render();
 }
 
-// The library folder's name: the one already on the drive, else the package being downloaded, else OfflineLibrary.
-const DEFAULT_FOLDER = "OfflineLibrary";
+// The library folder's name: the one already on the drive, else the package being downloaded, else OfflineCommuneData.
+const DEFAULT_FOLDER = "OfflineCommuneData";
 const folderName = n => (n || "").replace(/[<>:"/\\|?*\x00-\x1f]/g, "").trim().replace(/^[.\s]+|[.\s]+$/g, "").slice(0, 60) || DEFAULT_FOLDER;
 function queuePackage() {
   if (qPkgs.length !== 1) return null;
@@ -489,14 +517,14 @@ function libRow(n, use) {
   else if (L.outdated) actions = `${ON_DRIVE}<span class="pill warn">Update available</span>`;
   const text = `<b>${esc(L.title)}</b>${L.summary ? `<span class="desc">${esc(L.summary)}</span>` : ""}
       <span class="meta"><span>${meta.map(esc).join(" · ")}</span>${added ? `<span class="in-q">In your queue</span>` : ""}</span>`;
-  const info = pickable
-    ? `<button type="button" class="info lib-pick" data-act="pick" data-name="${esc(n)}" aria-pressed="${added}"
-        title="${esc(added ? `Take ${L.title} out of the queue` : L.outdated ? `Add the update of ${L.title} to the queue` : `Add ${L.title} to the queue`)}">${text}</button>`
-    : `<div class="info"><b>${titleLink(siteFor(n), L.title)}</b>${L.summary ? `<div class="desc">${esc(L.summary)}</div>` : ""}
-      <div class="meta"><span>${meta.map(esc).join(" · ")}</span></div></div>`;
-  return `<div class="lib ${added ? "added" : ""} ${pickable ? "pickable" : ""}" ${pickable ? `data-pickrow="${esc(n)}"` : ""}>
+  // Clicking the row (anywhere but its own buttons) opens its details: everything about it, and your notes.
+  const note = S.notes?.[n] ? `<span class="lib-has-note" title="You have notes on this">Your notes</span>` : "";
+  const info = `<button type="button" class="info lib-pick" data-act="lib-info" data-name="${esc(n)}" aria-haspopup="dialog" title="${esc(`Details for ${L.title}`)}">${text}${note}</button>`;
+  const addBtn = pickable ? `<button type="button" class="btn small lib-add" data-act="pick" data-name="${esc(n)}" aria-pressed="${added}"
+      aria-label="${esc(added ? `Take ${L.title} out of the queue` : `Add ${L.title} to the queue`)}">${added ? "In queue" : "+ Add"}</button>` : "";
+  return `<div class="lib ${added ? "added" : ""} ${pickable ? "pickable" : ""}" data-librow="${esc(n)}" ${pickable ? `data-pickrow="${esc(n)}"` : ""}>
     ${info}
-    <div class="actions">${actions}${flav}${L.options.length ? `<button type="button" class="icon-btn eye-btn" data-act="preview-lib" data-name="${esc(n)}" aria-label="Preview ${esc(L.title)}" title="Preview">${ICON.eye}</button>` : ""}</div>
+    <div class="actions">${actions}${flav}${addBtn}${L.options.length ? `<button type="button" class="icon-btn eye-btn" data-act="preview-lib" data-name="${esc(n)}" aria-label="Preview ${esc(L.title)}" title="Preview">${ICON.eye}</button>` : ""}</div>
     ${job ? `<div class="bar-line"><span data-jobbar="${esc(n)}" style="width:${job.progress * 100}%"></span></div>` : ""}</div>`;
 }
 
@@ -504,6 +532,66 @@ const siteAttrs = s => `data-url="${esc(s.url)}" data-title="${esc(s.title)}" da
 const previewSiteBtn = s => `<button type="button" class="icon-btn eye-btn" data-act="preview-site" ${siteAttrs(s)} aria-label="Preview ${esc(s.title)}" title="Preview">${ICON.eye}</button>`;
 const editSiteBtn = (kind, key, title) => `<button type="button" class="icon-btn eye-btn" data-act="edit-site" data-kind="${kind}" data-key="${esc(key)}" aria-label="Edit ${esc(title)}" title="Edit topic or address">${ICON.edit}</button>`;
 const titleLink = (url, title) => url ? `<a class="title-link" href="${esc(url)}" target="_blank" rel="noopener noreferrer" title="Open the full website">${esc(title)}</a>` : esc(title);
+
+// ---- a library's details pop-up: what it is, its versions and sizes, the topics it covers, whether it's on your drive,
+// its website, and your own notes. Adding it to the queue works from here too.
+let libInfoName = null;
+function openLibInfo(n) {
+  if (!S.libraries[n]) return;
+  libInfoName = n;
+  delete sigs.libInfo;
+  renderLibInfo();
+  const f = $("#lib-notes-form");
+  clearFormErrors(f);
+  f.elements.note.value = S.notes?.[n] || "";
+  libNoteCount();
+  if (!$("#lib-info").open) $("#lib-info").showModal();
+}
+function renderLibInfo() {
+  const n = libInfoName, L = S.libraries[n];
+  if (!L || !$("#lib-info").open && sigs.libInfo) return;
+  const job = activeJob(n), added = picked.has(n), have = L.file && !L.outdated;
+  const covers = allCats().flatMap(c => c.topics.filter(t => t.kiwix.includes(n)).map(t => ({ cat: c.title, topic: t.title })));
+  const site = siteFor(n);
+  const status = job ? `Downloading: ${job.status === "queued" ? "waiting" : Math.round(job.progress * 100) + "%"}`
+    : have ? "On your drive" : L.outdated ? "On your drive, with an update available" : added ? "In your queue" : "Not on your drive yet";
+  const facts = [["Size", fmt(have ? L.fileSize : L.size)], ["Status", status],
+    ...(L.options.find(o => o.flavour === L.flavour)?.date ? [["Updated", L.options.find(o => o.flavour === L.flavour).date]] : []),
+    ...(isVideo(n) ? [["Includes", "Videos"]] : [])];
+  const versions = L.options.length ? `<section><h3>Versions</h3><ul class="lib-versions">${L.options.map(o => `<li class="${o.flavour === L.flavour ? "on" : ""}">
+      <b>${esc(FLAVOURS[o.flavour] ?? (o.flavour || "Full"))}</b><span>${fmt(o.size)}${o.date ? ` · ${esc(o.date)}` : ""}</span>${o.flavour === L.flavour ? `<span class="pill on-soft small">Chosen</span>` : ""}</li>`).join("")}</ul></section>` : "";
+  const html = `${L.summary ? `<p class="lib-info-summary">${esc(L.summary)}</p>` : ""}
+    <dl class="lib-facts">${facts.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>
+    ${versions}
+    ${covers.length ? `<section><h3>Topics it covers (${covers.length})</h3><ul class="lib-covers">${covers.map(c => `<li><b>${esc(c.topic)}</b> <span class="muted">${esc(c.cat)}</span></li>`).join("")}</ul></section>` : ""}
+    ${site ? `<section><h3>Website</h3><a class="title-link" href="${esc(site)}" target="_blank" rel="noopener noreferrer">${esc(site.replace(/^https?:\/\//, ""))}</a></section>` : ""}`;
+  const pickable = !job && !have && L.options.length > 0;
+  // the eye: see the website or file itself, the same button as on the row
+  const foot = `${L.options.length ? `<button type="button" class="icon-btn eye-btn" data-act="preview-lib" data-name="${esc(n)}" aria-label="Preview ${esc(L.title)}" title="Preview the website or file">${ICON.eye}</button>` : ""}<span class="grow"></span>
+    <button type="button" class="btn" data-act="lib-note-save">Save notes</button>
+    ${pickable ? `<button type="button" class="btn primary" data-act="pick" data-name="${esc(n)}" aria-pressed="${added}">${added ? "Take out of the queue" : "Add to queue"}</button>` : ""}`;
+  $("#lib-info-title").textContent = L.title;
+  $("#lib-info").classList.toggle("added", added);
+  if (changed("libInfo", html + foot)) { $("#lib-info-body").innerHTML = html; $("#lib-info-foot").innerHTML = foot; }
+}
+const NOTE_MAX = 2000;
+function libNoteCount() {
+  const t = $("#lib-notes-form").elements.note.value, c = $("#lib-note-count");
+  c.textContent = `${t.length} of ${NOTE_MAX} characters`;
+  c.classList.toggle("err-text", t.length > NOTE_MAX);
+}
+$("#lib-notes-form").addEventListener("input", () => { libNoteCount(); clearFieldError($("#lib-notes-form").elements.note); });
+$("#lib-notes-form").addEventListener("submit", e => e.preventDefault());
+async function saveLibNote() {
+  const el = $("#lib-notes-form").elements.note;
+  clearFieldError(el);
+  if (el.value.length > NOTE_MAX) { showFormErrors([[el, `Keep the notes to ${NOTE_MAX} characters or fewer. They're ${el.value.length} now.`]]); return; }
+  try {
+    await api("/api/note", { name: libInfoName, text: el.value });
+    await refresh();
+    notice(el.value.trim() ? `Notes saved for “${esc(S.libraries[libInfoName]?.title || "")}”.` : "Notes cleared.");
+  } catch (err) { showFormErrors([[el, err.message]]); }
+}
 
 // The original website a library was made from, so "open the full website" goes somewhere real.
 // Libraries with no public website of their own (the zimgit collections) fall back to their online Kiwix copy.
@@ -569,21 +657,23 @@ function renderDbPkgs() {
     const inQ = pkgQueued(p), libs = p.libraries.filter(n => S.libraries[n]);
     return `<article class="db-pkg ${inQ ? "added" : ""}"><div class="db-pkg-top"><span class="db-pkg-icon">${ICON_PKG}</span>
         <div class="grow"><b>${esc(p.name)}</b><small>${esc(pkgItems(p).split(" plus ")[0])}${inQ ? " · in your queue" : ""}</small></div>
-        <button type="button" class="icon-btn db-pkg-add" data-act="pkg-toggle" data-id="${esc(p.id)}" aria-pressed="${inQ}"
+        <button type="button" class="icon-btn db-pkg-add${inQ ? " x-btn" : ""}" data-act="pkg-toggle" data-id="${esc(p.id)}" aria-pressed="${inQ}"
           aria-label="${esc(inQ ? `Take the ${p.name} package out of the queue` : `Add the whole ${p.name} package to the queue`)}" title="${inQ ? "Take it out of the queue" : "Add the whole package to the queue"}">${inQ ? X_ICON : ICON.plus}</button></div>
       ${p.description ? `<p class="desc">${esc(p.description)}</p>` : ""}${insideList("b:" + p.id, libs, p.sites, false)}</article>`;
   }).join("") || `<p class="small db-pkg-empty">No saved packages yet. Click resources below to fill your queue, then press <b>+ ${ICON_PKG}</b> in the queue box to save them as a package.</p>`;
   if (changed("dbPkgs", html)) $("#db-pkg-list").innerHTML = html;
 }
 
+const TOPICS_SHOWN = 4;
+let topicsAll = false, topicsKey = "";
 function renderPickStep() {
   renderDbPkgs();
-  const cats = allCats();
+  const cats = allCats().slice().sort((a, b) => a.title.localeCompare(b.title));  // Topics box in A-Z order
   if (!cats.some(c => c.id === cat)) cat = cats[0]?.id;
   const q = $("#filter").value.trim().toLowerCase();
-  const sig = [cat, q, [...picked], pending, S.drive?.path, S.custom, S.catalogLoaded, S.categories,
+  const sig = [cat, q, topicsAll, [...picked], pending, S.drive?.path, S.custom, S.catalogLoaded, S.categories,
     Object.entries(S.libraries).map(([k, v]) => [k, v.file, v.flavour, v.options.length, v.outdated]),
-    S.jobs.filter(j => (j.library || j.kind === "crawl") && liveJob(j)).map(j => [j.id, j.status]), S.files];
+    S.jobs.filter(j => (j.library || j.kind === "crawl") && liveJob(j)).map(j => [j.id, j.status]), S.files, S.notes];
   // The portal's numbers under its search.
   const libs = new Set(cats.flatMap(c => c.topics.flatMap(t => t.kiwix)));
   const onDrive = cats.reduce((n, c) => n + c.topics.filter(topicOnDrive).length, 0);
@@ -599,17 +689,25 @@ function renderPickStep() {
       <b>${esc(c.title)}</b><small>${covered} of ${plural(c.topics.length, "topic", "topics")} on drive</small></button>`;
   }).join("");
   const use = usage();
+  // Only the first TOPICS_SHOWN boxes show until "See more" is pressed; a new subject or search starts short again.
+  const key = JSON.stringify([cat, q]);
+  if (key !== topicsKey) { topicsKey = key; topicsAll = false; }
+  let left = topicsAll ? Infinity : TOPICS_SHOWN, total = 0;
+  const take = ts => { total += ts.length; const shown = ts.slice(0, Math.max(0, left)); left -= shown.length; return shown; };
   if (q) {
     const match = (c, t) => (c.title + " " + t.title + " " + t.kiwix.map(n => S.libraries[n]?.title || "").join(" ")).toLowerCase().includes(q);
-    const groups = cats.map(c => ({ c, ts: c.topics.filter(t => match(c, t)) })).filter(g => g.ts.length);
+    const groups = cats.map(c => ({ c, ts: take(c.topics.filter(t => match(c, t))) }));
     $("#cat-title").textContent = "Search results";
-    $("#topics").innerHTML = groups.map(g => `<h3 class="group-title">${esc(g.c.title)}</h3>` + g.ts.map(t => topicCard(t, use)).join("")).join("")
+    $("#topics").innerHTML = groups.filter(g => g.ts.length).map(g => `<h3 class="group-title">${esc(g.c.title)}</h3>` + g.ts.map(t => topicCard(t, use)).join("")).join("")
       || `<p class="empty">No topics or libraries match “${esc(q)}”.</p>`;
   } else {
     const c = cats.find(x => x.id === cat);
     $("#cat-title").textContent = c.title;
-    $("#topics").innerHTML = c.topics.map(t => topicCard(t, use)).join("");
+    $("#topics").innerHTML = take(c.topics).map(t => topicCard(t, use)).join("");
   }
+  const hiddenN = topicsAll ? 0 : Math.max(0, total - TOPICS_SHOWN);
+  $("#topics-more").hidden = !hiddenN;
+  $("#topics-more button").textContent = `See more (${hiddenN})`;
 }
 $("#filter").oninput = () => render();
 $("#refresh").onclick = async e => {
@@ -907,6 +1005,12 @@ function renderBuildStep() {
   if (!S.tools.libzim) warn.innerHTML = "The home page can't be built because python-libzim is missing. Run <code>.venv/bin/pip install libzim</code>, then restart.";
   else if (jobs.some(liveJob)) warn.textContent = "Some downloads are still going. You can build now and build again when they finish.";
   else warn.hidden = true;
+  // The banner's numbers: downloads, what's on the drive, the computers it opens on, and whether it's built.
+  const plOn = S.tools.platforms.filter(p => p.installed || plats.has(p.id)).length;
+  const stats = [[jobs.length ? `${done} of ${jobs.length}` : "0", jobs.length ? "downloads finished" : "downloads"], [S.zimCount, "libraries and websites"],
+    [`${plOn} of ${S.tools.platforms.length}`, "computers it opens on"], [busy ? "Building…" : !isBuilt() ? "Not yet" : S.needsRebuild ? "Needs a rebuild" : "Yes", "built"]]
+    .map(([n, l]) => `<div class="db-stat"><b>${esc(String(n))}</b><span>${l}</span></div>`).join("");
+  if (changed("buildStats", stats)) $("#build-stats").innerHTML = stats;
   const btn = $("#build");
   btn.textContent = busy ? "Building…" : isBuilt() ? "Build again" : "Build drive";
   btn.disabled = !!busy || !S.tools.libzim;
@@ -961,52 +1065,6 @@ function cartFit(d) {
   return { over: false, sub: `Fits on this drive. ${fmt(d.free - size)} will be left.${pending.length ? " Website sizes are known after copying." : ""}` };
 }
 
-function renderBar(st) {
-  let title, sub, acts, over = false;
-  const d = S.drive, n = cartCount();
-  $("#bar-meter").hidden = !((st === "pick" || st === "home") && hasDrive());
-  if (st === "pick" || st === "home") {
-    title = n ? cartTitle() : "Your queue is empty";
-    if (!n) sub = "Click anything you want to keep, or use Add. You choose where to save it next.";
-    else if (hasDrive()) ({ sub, over } = cartFit(d));
-    else sub = "Next, choose where to save it. You can also create a package from this queue to reuse or share.";
-    if (hasDrive()) {
-      const usedPct = d.total ? 100 * (1 - d.free / d.total) : 0;
-      $("#bar-meter .used").style.width = usedPct.toFixed(1) + "%";
-      $("#bar-meter .pick").style.width = Math.min(100 - usedPct, d.total ? 100 * cartSize() / d.total : 0).toFixed(1) + "%";
-    }
-    acts = n ? `<button type="button" class="btn" data-act="clear">Clear</button><button type="button" class="btn" data-act="save-pkg">+ Create package</button><a class="btn primary big" href="#drive">Choose a drive</a>`
-      : `<button type="button" class="btn primary big" disabled title="Add something to your queue first">Choose a drive</button>`;
-  } else if (st === "drive") {
-    if (!hasDrive()) {
-      title = "No drive picked yet";
-      sub = n ? `${cartTitle()}. Choose where to save it.` : "Choose where the library will be saved.";
-      acts = `<a class="btn big" href="#pick">← Back</a><button type="button" class="btn big" disabled>Pick a drive first</button>`;
-    } else if (n) {
-      title = `${cartTitle()} → ${d.home ? "this computer" : d.name}`;
-      ({ sub, over } = cartFit(d));
-      acts = `<a class="btn big" href="#pick">← Back</a><button type="button" class="btn primary big" data-act="go">Download &amp; continue</button>`;
-    } else {
-      title = `${d.home ? "This computer" : d.name} · ${fmt(d.free)} free`;
-      const v = verdict({ ...d, kind: d.home ? "computer" : "external" });
-      sub = v.warn ? `Heads up: ${v.title.toLowerCase()}. You can still continue.` : S.zimCount ? "We'll keep the library that's already there." : `We'll add a ${libFolder()} folder to it.`;
-      acts = `<a class="btn big" href="#pick">← Back</a><a class="btn primary big" href="#build">Next: build &amp; test →</a>`;
-    }
-  } else {
-    const active = fileJobs().filter(liveJob).length;
-    if (!isBuilt()) { title = "Your drive isn't ready yet"; sub = "Build the drive (part 3) to make it usable without internet."; }
-    else if (S.needsRebuild) { title = "Almost there: build again"; sub = "New downloads aren't on the home page yet."; }
-    else if (!S.zimCount && !active) { title = "Built with the quick-reference pages only"; sub = "Add libraries in step 1 for the full details."; }
-    else if (active) { title = "Ready to use, still downloading more"; sub = `${plural(active, "download", "downloads")} still going. Build again when they finish.`; }
-    else { title = "Your drive is ready to use"; sub = "Test it, then unplug it safely."; }
-    acts = `<a class="btn big" href="#pick">← Back to topics</a>`;
-  }
-  $("#bar-title").textContent = title;
-  $("#bar-sub").textContent = sub;
-  $("#bar-sub").classList.toggle("over", over);
-  if (changed("barActs", acts)) $("#bar-actions").innerHTML = acts;
-}
-
 // Starts downloads for libraries and website copies. Calls done(site) for each website that was queued.
 async function queueItems(names, sites, done = () => {}, folder = "") {
   const errors = []; let queued = 0;
@@ -1055,9 +1113,6 @@ function allPackages() {
   return [...S.packages.filter(p => !p.edited), ...builtins];
 }
 const findPkg = id => allPackages().find(p => p.id === id);
-const favIds = () => S.favorites ?? COMMUNE_PACKS.map(p => p.id);
-const isFav = id => favIds().includes(id);
-const starBtn = p => `<button type="button" class="star" data-act="fav" data-id="${esc(p.id)}" aria-pressed="${isFav(p.id)}" aria-label="${isFav(p.id) ? "Remove" : "Add"} “${esc(p.name)}” ${isFav(p.id) ? "from" : "to"} favorites" title="${isFav(p.id) ? "Favorite: shown on the home page" : "Show on the home page"}">${isFav(p.id) ? "★" : "☆"}</button>`;
 const pkgInCart = p => p.libraries.every(n => picked.has(n) || !canPick(n)) && p.sites.every(s => pending.some(x => x.url === s.url) || S.custom.some(c => c.url === s.url));
 // Whether a package's toggle button shows as on: everything still needed is in the queue (and something is still needed).
 const pkgQueued = p => pkgItemsLeft(p) && pkgInCart(p);
@@ -1103,7 +1158,7 @@ function renderPackages() {
   const html = (pkgStatus ? `<p class="small ok-text">${esc(pkgStatus)}</p>` : "") + (list.map(p => {
     const inQ = pkgQueued(p);
     return `<article class="pkg"><div class="pkg-head"><div class="grow"><span class="kind pkg-kind">Package</span><b>${esc(p.name)}</b>
-        <small class="muted">${esc(pkgItems(p).split(" plus ")[0])}${p.builtin ? ` · Commune${p.edited ? ", edited" : ""}` : ""}</small></div>${starBtn(p)}</div>
+        <small class="muted">${esc(pkgItems(p).split(" plus ")[0])}${p.builtin ? ` · Commune${p.edited ? ", edited" : ""}` : ""}</small></div></div>
       ${p.description ? `<p class="desc">${esc(p.description)}</p>` : ""}
       ${insideList("f:" + p.id, p.libraries.filter(n => S.libraries[n]), p.sites, false)}
       <div class="pkg-acts"><button type="button" class="btn small add" data-act="pkg-toggle" data-id="${esc(p.id)}" aria-pressed="${inQ}">${inQ ? "✓ In your queue" : "+ Add to queue"}</button>
@@ -1151,14 +1206,12 @@ $("#save-pkg-form").onsubmit = async e => {
   e.preventDefault();
   const f = e.target;
   try {
-    const fav = f.elements.favorite.checked;
     const p = await api("/api/packages/save", { name: f.elements.name.value, description: f.elements.description.value, libraries: [...picked], sites: pending });
     // The package is made from the queue, so it goes in the queue as one package.
     if (!qPkgs.includes(p.id)) qPkgs.push(p.id);
     store.set("commune.qpkgs", qPkgs);
-    if (fav) await api("/api/favorite", { id: p.id, favorite: true, defaults: COMMUNE_PACKS.map(x => x.id) });
     $("#save-pkg").close();
-    notice(`Created “${esc(p.name)}” and added it to your queue.${fav ? " It's in Favorites on the home page." : ""} Find it under Packages (the box icon at the top).`);
+    notice(`Created “${esc(p.name)}” and added it to your queue. Find it under Packages (the box icon at the top).`);
   } catch (err) { showFormErrors([[f.elements.name, err.message]]); return; }  // in red on the name; the form stays open
   await refresh();
 };
@@ -1177,98 +1230,57 @@ function homeDrives() {
 }
 const homeTarget = () => homeDrives().find(d => d.path === homeDrive) || null;
 
-// What a package still needs on the chosen drive, and whether it fits.
-function homeFit(p, d) {
-  const onThis = d && S.drive && d.path === S.drive.path && !S.drive.missing;
-  const libs = p.libraries.filter(n => S.libraries[n]);
-  const need = onThis ? libs.filter(canPick) : libs;
-  const sites = onThis ? p.sites.filter(s => !S.custom.some(c => c.url === s.url)) : p.sites;
-  const busy = onThis && libs.some(n => activeJob(n));
-  const size = need.reduce((a, n) => a + libSize(n), 0);
-  let fit = null;
-  if (d && d.free != null && need.length) {
-    if (isFat(d.fstype) && need.some(n => libSize(n) >= 4 * GB)) fit = { ok: false, text: "Has files over 4 GB, which this drive can't hold" };
-    else if (size > d.free) fit = { ok: false, text: `Needs ${fmt(size - d.free)} more space on this drive` };
-    else fit = { ok: true, text: `Fits · ${fmt(d.free - size)} left after` };
-  }
-  return { need, sites, busy, done: onThis && !need.length && !sites.length && !busy, fit, size };
-}
-
-function favCard(p, d) {
-  const f = homeFit(p, d);
-  const names = [...p.libraries.map(n => S.libraries[n]?.title || n), ...p.sites.map(s => s.title)];
-  let action;
-  if (f.done) action = ON_DRIVE;
-  else if (f.busy && !f.need.length && !f.sites.length) action = `<a class="btn" href="#build">Downloading… see progress</a>`;
-  else action = `<button type="button" class="btn primary big" data-act="home-dl" data-id="${esc(p.id)}" ${f.fit && !f.fit.ok ? "disabled" : ""}>
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Download${d ? ` to ${esc(d.name)}` : ""}</button>`;
-  const inQ = pkgQueued(p);
-  const addBtn = f.done ? "" : `<button type="button" class="btn add" data-act="pkg-toggle" data-id="${esc(p.id)}" aria-pressed="${inQ}">${inQ ? "✓ Added" : "+ Add to queue"}</button>`;
-  return `<article class="fav-card">${starBtn(p)}
-    <h3>${esc(p.name)}</h3>
-    <p class="meta">${esc(pkgItems(p).split(" plus ")[0])}${f.fit && !f.done ? ` · <span class="fit ${f.fit.ok ? "" : "no"}">${esc(f.fit.text)}</span>` : ""}</p>
-    ${p.description ? `<p class="desc">${esc(p.description)}</p>` : ""}
-    <ul class="items">${names.map(n => `<li>${esc(n)}</li>`).join("")}</ul>
-    <div class="fav-actions">${action}<button type="button" class="icon-btn" data-act="pkg-edit" data-id="${esc(p.id)}" aria-label="Edit ${esc(p.name)}" title="Edit">${ICON.edit}</button></div>
-    ${addBtn}</article>`;
-}
+// The landing page: the most important numbers from the Planter, Garden ID and Database, at a glance.
+// [number, label] or [number, label, html]: html (like a zone tag) is shown in place of the plain label.
+const glanceStats = xs => xs.map(([n, l, h]) => `<div class="db-stat"><b>${esc(String(n))}</b><span>${h || esc(l)}</span></div>`).join("");
 
 function renderHomeStep() {
   if (scanOk() && drives === null && !scanning) loadDrives();
   const list = homeDrives();
   if (homeDrive && !list.some(d => d.path === homeDrive)) homeDrive = null;
   if (!homeDrive && hasDrive()) homeDrive = S.drive.path;
-  const d = homeTarget();
-  let note = "";
-  if (scanning) note = "Looking for removable drives…";
-  else if (driveError) note = driveError;
-  else if (!d) note = "No drive chosen yet. Click Choose Drive… above to pick one.";
-  else if (d && d.free != null) {
-    const v = verdict({ ...d, kind: d.home ? "computer" : "external" });
-    if (v.warn) note = `Heads up: ${v.title.toLowerCase()}. ${v.text}`;
-  }
-  $("#home-drive-note").textContent = note;
-  $("#fav-hint").textContent = d ? `Download in one click to ${d.name}.` : "Download in one click once you've chosen a drive.";
-
-  const favs = favIds().map(findPkg).filter(Boolean);
-  const html = favs.map(p => favCard(p, d)).join("")
-    || `<p class="empty">No favorites yet. Open <b>See all packages</b> and tap ☆ on the ones you want here.</p>`;
-  if (changed("favs", html)) $("#fav-list").innerHTML = html;
-
-  const idCat = S.categories.find(x => /identif/i.test(x.title));
-  const F = S.field;
-  const stats = !F?.uploads ? "No uploads from the garden identifier yet."
-    : `${plural(F.identified, "find", "finds")} identified · ${F.needs} need identifying · last upload ${when(F.last)}`;
-  $("#fid-stats").textContent = stats;
-  const fid = `<a class="btn primary big" href="#field">Open garden identification${F?.needs ? ` (${F.needs} to check)` : ""}</a>`
-    + (idCat ? `<button type="button" class="btn big" data-act="goto-cat" data-id="${esc(idCat.id)}">Browse identification libraries</button>` : "");
-  if (changed("fid", fid)) $("#fid-actions").innerHTML = fid;
   renderPlanterHome();  // planter.js
+  renderGardenGlance();
+  renderDbGlance();
 }
 
-async function homeDownload(id, btn) {
-  const p = findPkg(id);
-  const d = homeTarget();
-  if (!p) return;
-  if (!d) {
-    notice("Choose a drive first.", "warn");
-    openDrivesPop();
-    return;
+function renderGardenGlance() {
+  const F = S.field;
+  const stats = F ? glanceStats([[F.identified, "identified"], [F.needs, "need identifying"], [F.pests ?? 0, "pests"],
+    [F.last ? ago(F.last) : "never", "last upload"]]) : "";
+  const note = !F ? "Connect your drive to see the garden identifier's finds."
+    : !F.uploads ? "No uploads from the garden identifier yet."
+    : F.pests ? `${plural(F.pests, "pest", "pests")} found. Open Garden ID to add them to a planter zone.`
+    : F.needs ? `${plural(F.needs, "find needs", "finds need")} you to identify ${F.needs === 1 ? "it" : "them"}.` : "Everything found is identified.";
+  if (changed("glFid", stats + note)) {
+    $("#gl-fid-stats").innerHTML = stats;
+    $("#gl-fid-note").textContent = note;
+    $("#gl-fid-note").classList.toggle("warn", !!F?.pests);
   }
-  btn.disabled = true;
-  try {
-    if (!hasDrive() || S.drive.path !== d.path) await api("/api/settings", { drive: d.path });
-    await refresh();
-    const f = homeFit(p, homeTarget() || d);
-    if (f.fit && !f.fit.ok) { notice(esc(f.fit.text) + ".", "warn"); return; }
-    if (!f.need.length && !f.sites.length) { notice(`Everything in “${esc(p.name)}” is already on ${esc(d.name)}.`); return; }
-    const { queued, errors } = await queueItems(f.need, f.sites, undefined, p.name);
-    notice(`Downloading “${esc(p.name)}” to ${esc(d.name)}: started ${plural(queued, "download", "downloads")}. When they finish, build the drive below.`
-      + (errors.length ? "<br>" + errors.map(esc).join("<br>") : ""), errors.length ? "warn" : "");
-    location.hash = "#build";
-  } catch (e) { notice(esc(e.message), "error"); }
-  finally { btn.disabled = false; }
-  await refresh();
+  $("#gl-fid-open").textContent = F?.needs ? `Open Garden ID (${F.needs} to check)` : "Open Garden ID";
+}
+
+function renderDbGlance() {
+  const cats = allCats();
+  const topics = cats.reduce((n, c) => n + c.topics.length, 0);
+  const onDrive = hasDrive() ? cats.reduce((n, c) => n + c.topics.filter(topicOnDrive).length, 0) : 0;
+  const d = hasDrive() ? S.drive : null;
+  const stats = glanceStats([[d ? (d.home ? "This computer" : d.name) : "None", "drive"], [d?.free != null ? fmt(d.free) : "–", "free space"],
+    [`${onDrive} of ${topics}`, "topics on your drive"], [cartCount(), "in your queue"]]);
+  const running = S.jobs.filter(liveJob).length;
+  let note = "", warn = false;
+  if (running) note = `<a href="#build">${plural(running, "download", "downloads")} running: see progress</a>`;
+  else if (!d) { note = `No drive chosen yet. <a href="#drive">Choose a drive</a>`; warn = true; }
+  else if (d.free != null) {
+    const v = verdict({ ...d, kind: d.home ? "computer" : "external" });
+    if (v.warn) { note = esc(`Heads up: ${v.title.toLowerCase()}. ${v.text}`); warn = true; }
+  }
+  if (!note) note = cartCount() ? `<a href="#drive">Download your queue</a>` : "Pick topics to put on your drive.";
+  if (changed("glDb", stats + note)) {
+    $("#gl-db-stats").innerHTML = stats;
+    $("#gl-db-note").innerHTML = note;
+    $("#gl-db-note").classList.toggle("warn", warn);
+  }
 }
 
 // ------------------------------------------------------------------ garden identification
@@ -1277,7 +1289,7 @@ async function homeDownload(id, btn) {
 //
 // What each identifier records, in the order shown: [key in the find's "details", label]. Anything else the device
 // sends is shown after these under its own name. "badges" are short facts shown up top as coloured tags; "purposes" are
-// what a find can be good for (the device lists them in details.purposes and the card shows them as "Good for").
+// what a find can be good for (the device lists them in details.purposes and a pest that's good for pest control counts as helpful).
 const FIELD_CATS = {
   plant: { label: "Plant", plural: "Plants and fungi", badges: ["edibility", "edibleAs", "poisonous", "compost"], purposes: [], fields: [
     ["edibility", "Edible?"], ["edibleAs", "Eat it as (spice, fruit, veggie, leaf, foliage, tree)"], ["poisonous", "Poisonous properties"],
@@ -1342,7 +1354,7 @@ const LANG_KEYS = ["text", "translation", "pronunciation", "languageCode", "tran
 const KEEP_KEYS = [["preserveFrozen", "Frozen"], ["preserveFridge", "In the fridge"], ["preserveOut", "Left out"]];
 const BOX_KEYS = ["purposes", ...KEEP_KEYS.map(k => k[0])];
 // Where a find was looked up, grouped by the kind of source.
-const SOURCE_KINDS = { knowledge: "Your knowledge base", article: "Looked up in", dictionary: "Dictionary entries", image: "Pictures", manual: "First aid manual",
+const SOURCE_KINDS = { knowledge: "Your knowledge base", article: "Source (text):", dictionary: "Dictionary entries", image: "Source (images):", manual: "First aid manual",
   video: "Beginner videos", lesson: "Beginner lessons" };
 const LANG_CODES = { english: "en", spanish: "es", french: "fr", chinese: "zh", mandarin: "zh", german: "de", italian: "it", portuguese: "pt",
   russian: "ru", arabic: "ar", japanese: "ja", korean: "ko", hindi: "hi", vietnamese: "vi", tagalog: "tl", dutch: "nl", polish: "pl", turkish: "tr" };
@@ -1356,9 +1368,10 @@ const ICON_BOOK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5a2 2
 const canSpeak = "speechSynthesis" in window;
 
 let field = null, fieldRev = null, fieldLoading = false, fieldErr = "", fieldLocal = 0;
-let fieldTab = store.get("commune.fieldTab", "identified");  // "identified" or "needs"
+let fieldTab = "needs";  // "needs" or "identified": Garden ID always opens on Needs identification
 let fieldCat = store.get("commune.fieldCat", "all"), fieldQuery = "";  // a GARDEN_GROUPS id, or "all"
-const fieldOpen = new Set();  // finds shown in full, by "upload/find" (the rest are condensed)
+// A find opens in its details pop-up ("upload/find"), so the list stays short and the details are easy to read.
+let fieldInfoKey = null;
 const noteDrafts = new Map(), noteTimers = {};               // notes typed but not saved yet, by "upload/find"
 
 const when = s => { if (!s) return ""; const d = new Date(s); return isNaN(d) ? String(s) : d.toLocaleString([], { dateStyle: "medium", timeStyle: "short" }); };
@@ -1377,6 +1390,22 @@ function tone(v, key) {
 const catOf = e => CAT_ALIAS[e.category] || e.category;
 let fieldCountry = store.get("commune.fieldCountry", "");  // the country picked for "who speaks it" (same on every card)
 const isNeeds = e => e.status !== "identified";
+// The website its information came from may have a picture of it (Wikipedia, Wikispecies…): the server fetches it once
+// and keeps it with the find. Finds whose pages have none are remembered here so they aren't asked again.
+const webImgNone = new Set();
+function webPic(u, e) {
+  const key = u.id + "/" + e.id;
+  const srcs = [...(e.sources || []), ...(e.quotes || [])].filter(s => s.kind !== "knowledge" && (s.url || s.library));
+  if (!srcs.length || webImgNone.has(key)) return null;
+  return { key, site: host(srcs.find(s => s.url)?.url || "") || "its source website",
+    src: `/api/field/web-image?upload=${encodeURIComponent(u.id)}&entry=${encodeURIComponent(e.id)}` };
+}
+document.addEventListener("error", ev => {  // no picture on its website: drop the slot and don't ask again
+  const img = ev.target;
+  if (!(img instanceof HTMLImageElement) || !img.dataset.webKey) return;
+  webImgNone.add(img.dataset.webKey);
+  img.closest(".web-pic")?.remove();
+}, true);
 const fieldMedia = (u, name) => `/api/field/media?upload=${encodeURIComponent(u.id)}&name=${encodeURIComponent(name)}`;
 const findLocal = (uid, eid) => field?.uploads.find(u => u.id === uid)?.entries.find(e => e.id === eid);
 
@@ -1481,16 +1510,30 @@ function keepsBlock(d) {
   if (!rows.length) return "";
   return `<div class="keeps"><small class="muted">If you eat it, it keeps</small><div>${rows.map(([k, l]) => `<span><small>${l}</small>${esc(valText(d[k]))}</span>`).join("")}</div></div>`;
 }
-function purposesBlock(d) {
-  const p = Array.isArray(d.purposes) ? d.purposes : hasVal(d.purposes) ? [valText(d.purposes)] : [];
-  return p.length ? `<div class="purposes"><small class="muted">Good for</small>${p.map(x => `<span class="purpose">${esc(x)}</span>`).join("")}</div>` : "";
-}
 function factsList(C, d, cat) {
   const known = new Set(C.fields.map(f => f[0]));
   // Short facts are already tags at the top; only long ones are repeated here in full.
   const skip = new Set([...(cat === "language" ? LANG_KEYS : []), ...BOX_KEYS, ...C.badges.filter(k => valText(d[k] ?? "", k).length <= 60)]);
   const rows = [...C.fields.filter(([k]) => hasVal(d[k]) && !skip.has(k)), ...Object.keys(d).filter(k => !known.has(k) && !skip.has(k) && hasVal(d[k])).map(k => [k, humanize(k)])];
   if (!rows.length) return "";
+  const groups = FACT_GROUPS[cat] || FACT_GROUPS[cat === "fungus" ? "plant" : ""] || {};
+  const order = [...new Set([...Object.values(groups), "Details"])];
+  const byGroup = order.map(g => [g, rows.filter(([k]) => (groups[k] || "Details") === g)]).filter(([, r]) => r.length);
+  const one = byGroup.length === 1;
+  return `<div class="fact-groups">${byGroup.map(([g, rs]) => `<section class="fact-group">${one ? "" : `<h4>${esc(g)}</h4>`}${factRows(rs, C, d)}</section>`).join("")}</div>`;
+}
+// Which heading each fact goes under in a find's details, so a long list reads in parts.
+const FACT_GROUPS = {
+  plant: Object.fromEntries([
+    ...["edibility", "edibleAs", "poisonous", "lookalikes"].map(k => [k, "Safety and eating"]),
+    ...["medicinal", "nutrition", "compost"].map(k => [k, "Uses"]),
+    ...["watering", "sunlight", "sunDirection", "climate", "fertilizers", "pests", "planting", "growthTime", "seeds"].map(k => [k, "Growing it"])]),
+  animal: Object.fromEntries([
+    ...["danger", "defenses", "touch", "feed", "edibility"].map(k => [k, "Safety"]),
+    ...["pestToPlants", "pestOf", "deterrents", "attractants", "pros", "cons"].map(k => [k, "In your garden"]),
+    ...["description", "cause", "conditions"].map(k => [k, "About it"])]),
+};
+function factRows(rows, C, d) {
   return `<dl class="find-facts">${rows.map(([k, label]) => {
     const v = d[k], t = C.badges.includes(k) || k === "hazards" ? tone(v, k) : "";
     const link = typeof v === "string" && /^https?:\/\/\S+$/.test(v.trim());
@@ -1531,35 +1574,43 @@ function confirmBlock(u, e) {
       ${e.citation ? `<p class="small">Your source: ${citeText(e.citation)}</p>` : `<p class="small warn-text">No source was saved for this one.</p>`}
       <div class="find-confirmed">${guess}${back}</div></div>`;
   }
-  const draft = confirmDrafts.get(key) || {};
   // A find moved back here keeps its name as the first choice.
   const list = (e.candidates || []).slice();
   if (e.name && !list.some(c => c.name === e.name)) list.unshift({ name: e.name, scientific: e.scientific, confidence: null });
-  const cands = list.map(c => {
+  // The first choice starts picked.
+  if (!confirmDrafts.has(key) && list.length)
+    confirmDrafts.set(key, { name: list[0].name, sci: list[0].scientific || "", other: false, ctype: "website", ctitle: "", curl: "", cdetail: "" });
+  const draft = confirmDrafts.get(key) || {};
+  const other = draft.other || (draft.name && !list.some(c => c.name === draft.name));
+  const cands = list.slice(0, 2).map(c => {
     const known = KNOWN.get(c.name.toLowerCase());
     return `<button type="button" class="cand" data-act="field-pick" data-key="${esc(key)}" data-name="${esc(c.name)}" data-sci="${esc(c.scientific || "")}" aria-pressed="${draft.name === c.name}">
       <span class="grow"><b>${esc(c.name)}</b>${c.scientific ? ` <i>${esc(c.scientific)}</i>` : ""}${known ? `<span class="known">You've identified this before</span>` : ""}</span>
-      ${c.confidence != null ? `<small class="muted">${Math.round(c.confidence * 100)}%</small>` : ""}<span class="cand-go">${draft.name === c.name ? "✓ Picked" : "This is it"}</span></button>`;
-  }).join("");
+      ${c.confidence != null ? `<small class="muted">${Math.round(c.confidence * 100)}%</small>` : ""}<span class="cand-go">${draft.name === c.name && !other ? "✓ Picked" : "This is it"}</span></button>`;
+  }).join("") + `<div class="cand cand-other ${other ? "on" : ""}">
+      <button type="button" class="cand-other-btn" data-act="field-other" data-key="${esc(key)}" aria-pressed="${!!other}">
+        <span class="grow"><b>Other / add new</b><small class="muted">None of these: type what it is</small></span><span class="cand-go">${other ? "✓ Picked" : "Add a name"}</span></button>
+      ${other ? `<label class="cand-other-name">Name<input name="name" maxlength="160" value="${esc(draft.name || "")}" placeholder="What it is" autocomplete="off"></label>` : ""}</div>`;
   // Finds you identified before that match one of the device's guesses: open them to compare.
   const seen = list.flatMap(c => (KNOWN.get(c.name.toLowerCase()) || []).map(k => ({ ...k, c })));
   const compare = seen.length ? `<div class="known-list small">Compare with your earlier finds: ${seen.slice(0, 4).map(k => gotoBtn(k.u, k.e, `${esc(k.e.name)} (${esc(when(k.e.captured || k.e.confirmed))})`)).join(", ")}</div>` : "";
   const opt = CITE_TYPES.map(([v, l]) => `<option value="${v}" ${(draft.ctype || "website") === v ? "selected" : ""}>${l}</option>`).join("");
   return `<div class="find-needs">
-    ${cands ? `<small class="muted">The device thinks it might be one of these. Pick the right one, or type your own answer:</small><div class="cands">${cands}</div>${compare}`
-      : `<small class="muted">The device couldn't tell what this is. Type what it is:</small>`}
     <form class="find-confirm" ${ids} novalidate>
-      <label>What is it?<input name="name" maxlength="160" value="${esc(draft.name || "")}" placeholder="${cands ? "Pick a guess above, or type what it is" : "Type what it is"}" autocomplete="off"></label>
-      <fieldset class="cite"><legend>Your source <span class="req">Required</span></legend>
-        <p class="muted small">Where did you check what it is? It's saved with the find, and the garden identifier uses it in future scans.</p>
-        <div class="cite-row"><label>Kind<select name="ctype">${opt}</select></label>
-          <label class="grow">Title or name<input name="ctitle" maxlength="200" value="${esc(draft.ctitle || "")}" placeholder="Website name, book title, or who you asked" autocomplete="off"></label></div>
+      <div class="find-box">
+        <small class="muted">${list.length ? "The device thinks it might be one of these. Pick the right one, or add your own:" : "The device couldn't tell what this is. Add what it is:"}</small>
+        <div class="cands">${cands}</div>${compare}
+        ${other ? "" : `<input type="hidden" name="name" value="${esc(draft.name || "")}">`}
+      </div>
+      <fieldset class="cite find-box" aria-label="Your source">
+        <div class="cite-row"><label>Resource type<select name="ctype">${opt}</select></label>
+          <label class="grow">Name<input name="ctitle" maxlength="200" value="${esc(draft.ctitle || "")}" placeholder="name, title, quote..." autocomplete="off"></label></div>
         <label>Source website <span class="muted small" data-cite-optional="${esc(key)}" ${draft.ctype === "expert" ? "" : "hidden"}>(optional for a person)</span>
-          <input name="curl" type="url" maxlength="500" value="${esc(draft.curl || "")}" placeholder="https://… where this information can be found" autocomplete="off"></label>
-        <label>Page or details <span class="muted small">(optional)</span><input name="cdetail" maxlength="500" value="${esc(draft.cdetail || "")}" placeholder="Page 211, edition, or when you asked" autocomplete="off"></label>
+          <input name="curl" type="url" maxlength="500" value="${esc(draft.curl || "")}" placeholder="https://…" autocomplete="off"></label>
+        <label><span class="label-row">Details <span class="muted small">(optional)</span></span><input name="cdetail" maxlength="500" value="${esc(draft.cdetail || "")}" placeholder="Notes" autocomplete="off"></label>
       </fieldset>
       <p class="small err-text" data-confirm-msg="${esc(key)}" role="alert"></p>
-      <button type="submit" class="btn primary">Identify it</button>
+      <button type="submit" class="btn primary">Submit</button>
     </form></div>`;
 }
 // ---- search: every word must appear somewhere in the find
@@ -1573,16 +1624,24 @@ function findText(u, e) {
 }
 const matchQ = (u, e, q) => !q || q.toLowerCase().split(/\s+/).filter(Boolean).every(w => findText(u, e).includes(w));
 
+const RESOLVED_SHORT = { own: "went away on its own", fixed: "you fixed it", loss: "ended in a loss" };
 // ---- in the planter: where a find was added (as a pest, weed… or a plant growing there), and the button to add it
 function zoneBlock(u, e) {
   if (!GARDEN_CATS.has(e.category)) return "";
   const seen = (typeof cmp !== "undefined" && cmp?.sightings || []).filter(x => x.find?.upload === u.id && x.find?.entry === e.id);
   const zones = [...new Set(seen.map(x => x.zone))].sort((a, b) => a - b);
   const grows = typeof pl !== "undefined" && pl?.growing ? Object.entries(pl.growing).filter(([, gs]) => gs.some(g => g.find.upload === u.id && g.find.entry === e.id)).map(([z]) => z) : [];
-  const where = [seen.length ? `Seen ${plural(seen.length, "time", "times")} in zone${zones.length > 1 ? "s" : ""} ${zones.join(", ")}` : "",
-    grows.length ? `Growing in zone${grows.length > 1 ? "s" : ""} ${grows.join(", ")}` : ""].filter(Boolean).join(" · ");
-  return `<div class="find-zone">${where ? `<span class="pill on-soft small">${esc(where)}</span>` : `<span class="muted small">Not in a planter zone yet</span>`}
-    <button type="button" class="btn small primary" data-act="field-zone" data-key="${esc(u.id + "/" + e.id)}">${seen.length || grows.length ? "Add again" : "Add to a planter zone"}</button></div>`;
+  // Each zone it's in, as the zone itself (dot, number and name), with what it's doing there.
+  const where = [...zones.map(z => zoneTag(z, esc(`seen ${plural(seen.filter(x => x.zone === z).length, "time", "times")}`))),
+    ...grows.map(z => zoneTag(z, "growing"))].join("");
+  // A problem it was added to a zone for (anything but a helpful visitor) can be marked resolved, once it's over.
+  const problems = seen.filter(x => x.kind !== "helpful"), open = problems.filter(x => !x.resolved);
+  const last = problems.filter(x => x.resolved).sort((a, b) => b.resolved.date.localeCompare(a.resolved.date))[0]?.resolved;
+  const ended = !open.length && last ? `<span class="pill ${last.how === "loss" ? "warn" : "on-soft"} small find-resolved">Resolved: ${esc(RESOLVED_SHORT[last.how])}</span>` : "";
+  const key = esc(u.id + "/" + e.id);
+  return `<div class="find-zone"><span class="find-zones">${where || zoneNone("Not in the planter yet")}${ended}</span>
+    <span class="row-actions find-zone-acts">${open.length ? `<button type="button" class="btn small" data-act="field-resolve" data-key="${key}">Resolved?</button>` : ""}
+    <button type="button" class="btn small primary" data-act="field-zone" data-key="${key}">${seen.length || grows.length ? "Add again" : "Add to planter"}</button></span></div>`;
 }
 
 // ---- cards: condensed by default (photo, name, key facts); click to open the full card
@@ -1595,10 +1654,12 @@ function cardParts(u, e) {
   const meta = [when(e.captured), place(e.location)].filter(Boolean).join(" · ");
   const tags = C.badges.filter(k => hasVal(d[k])).map(k => `<span class="tag ${tone(d[k], k)}"><small>${esc((C.fields.find(f => f[0] === k) || [k, humanize(k)])[1])}</small>${esc(valText(d[k], k))}</span>`);
   const img = e.photo ? `<img src="${esc(fieldMedia(u, e.photo))}" alt="Photo of ${esc(title)}" loading="lazy">` : "";
-  return { C, d, title, sure, mine, meta, tags, img };
+  const web = webPic(u, e);
+  const webImg = web ? `<img src="${esc(web.src)}" data-web-key="${esc(web.key)}" alt="${esc(title)}, from ${esc(web.site)}" loading="lazy">` : "";
+  return { C, d, title, sure, mine, meta, tags, img, web, webImg };
 }
 function compactCard(u, e) {
-  const { C, d, title, sure, mine, meta, img } = cardParts(u, e), key = u.id + "/" + e.id;
+  const { C, d, title, sure, mine, meta, img, webImg, web } = cardParts(u, e), key = u.id + "/" + e.id;
   const label = gardenGroup(e) === "pest" ? "Pest" : C.label;
   // Just the values here (the label shows on hover); the full card has the labels.
   const tags = C.badges.filter(k => hasVal(d[k])).map(k => `<span class="tag ${tone(d[k], k)}" title="${esc((C.fields.find(f => f[0] === k) || [k, humanize(k)])[1])}">${esc(valText(d[k], k))}</span>`);
@@ -1606,7 +1667,7 @@ function compactCard(u, e) {
   const noted = (noteDrafts.get(key) ?? e.notes) ? `<span class="find-noted">Has your notes</span>` : "";
   return `<article class="find compact ${isNeeds(e) ? "needs" : ""}" data-key="${esc(key)}">
     <button type="button" class="find-open" data-act="field-open" data-key="${esc(key)}" aria-expanded="false">
-      <span class="find-photo ${img ? "" : "none"}">${img || esc(C.label)}</span>
+      <span class="find-photo ${img || webImg ? "" : "none"}">${img || (webImg ? `<span class="web-pic web-full" title="Picture from ${esc(web.site)}">${webImg}</span>` : esc(C.label))}${img && webImg ? `<span class="web-pic web-inset" title="Picture from ${esc(web.site)}">${webImg}</span>` : ""}</span>
       <span class="grow find-head">
         <span class="find-kicker"><span class="kind ${label === "Pest" ? "pest" : ""}">${esc(label)}</span>${sure}${mine}</span>
         <b class="find-title">${esc(title)}</b>${e.scientific ? `<span class="sci">${esc(e.scientific)}</span>` : ""}
@@ -1617,35 +1678,32 @@ function compactCard(u, e) {
       <span class="find-more">${isNeeds(e) ? "Identify" : "Details"} <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></span>
     </button>${zoneBlock(u, e)}</article>`;
 }
-function findCard(u, e) {
+function findCard(u, e) {  // the whole find, in its details pop-up
   const key = u.id + "/" + e.id;
-  if (!fieldOpen.has(key)) return compactCard(u, e);
-  const { C, d, title, sure, mine, meta, tags, img } = cardParts(u, e);
-  const photo = img ? `<a class="find-photo" href="${esc(fieldMedia(u, e.photo))}" target="_blank" rel="noopener" title="Open the full photo">${img}</a>`
-    : `<div class="find-photo none" aria-hidden="true">${esc(C.label)}</div>`;
+  const { C, d, title, sure, mine, meta, tags, img, web, webImg } = cardParts(u, e);
+  const webFig = webImg ? `<figure class="web-pic find-photo-fig"><a class="find-photo" href="${esc(web.src)}" target="_blank" rel="noopener" title="Open the full picture">${webImg}</a><figcaption>From ${esc(web.site)}</figcaption></figure>` : "";
+  const own = img ? `<a class="find-photo" href="${esc(fieldMedia(u, e.photo))}" target="_blank" rel="noopener" title="Open the full photo">${img}</a>`
+    : webImg ? "" : `<div class="find-photo none" aria-hidden="true">${esc(C.label)}</div>`;
+  const photo = webFig && own ? `<div class="find-photos"><figure class="find-photo-fig">${own}<figcaption>Your photo</figcaption></figure>${webFig}</div>` : own + webFig;
   const cautionText = (e.category === "plant" || e.category === "fungus") && hasVal(d.edibility) && tone(d.edibility, "edibility") !== "danger"
     ? `Never eat a wild ${e.category === "fungus" ? "mushroom" : "plant"} on a scan alone. Check it against a second source${e.category === "fungus" ? ", and if in doubt, don't eat it" : ", and test a small amount first"}.` : C.caution;
   const caution = cautionText ? `<p class="find-caution">${esc(cautionText)}</p>` : "";
-  const note = noteDrafts.has(key) ? noteDrafts.get(key) : e.notes || "";
   return `<article class="find open ${isNeeds(e) ? "needs" : ""}" data-key="${esc(key)}">
+    <div class="find-kicker"><span class="kind">${esc(C.label)}</span>${sure}${mine}</div>
     <div class="find-top">${photo}
       <div class="grow find-head">
-        <div class="find-kicker"><span class="kind">${esc(C.label)}</span>${sure}${mine}</div>
         <h3>${esc(title)}</h3>${e.scientific ? `<p class="sci">${esc(e.scientific)}</p>` : ""}
         ${meta ? `<p class="muted small">${esc(meta)}</p>` : ""}
         ${tags.length ? `<div class="tags">${tags.join("")}</div>` : ""}
       </div>
-      <button type="button" class="btn small find-close" data-act="field-open" data-key="${esc(key)}" aria-expanded="true">Show less</button></div>
+      </div>
     ${quotesBlock(e)}
     ${e.category === "language" ? langBlock(u, e) : ""}
-    ${purposesBlock(d)}
-    ${factsList(C, d, e.category)}${keepsBlock(d)}${caution}
+    ${caution}
+    ${factsList(C, d, e.category)}${keepsBlock(d)}
     ${sourcesBlock(e)}${!isNeeds(e) && !e.citation?.url && !(e.sources || []).some(x => x.url) && !(e.quotes || []).some(x => x.url) && Object.keys(d).length
       ? `<p class="small warn-text">No source website was given for this information.</p>` : ""}
     ${confirmBlock(u, e)}${zoneBlock(u, e)}
-    <label class="find-notes"><span>Your notes <small class="muted" data-note-status="${esc(key)}">${e.notesUpdated && !noteDrafts.has(key) ? "Saved " + esc(when(e.notesUpdated)) : ""}</small></span>
-      <textarea rows="3" maxlength="5000" data-note="${esc(key)}" data-upload="${esc(u.id)}" data-entry="${esc(e.id)}"
-        placeholder="Where you found it, what you used it for, what to check next…">${esc(note)}</textarea></label>
   </article>`;
 }
 
@@ -1667,9 +1725,8 @@ function renderFieldStep() {
   const eh = errs.length ? `<div class="notice warn field-errs"><b>${plural(errs.length, "file", "files")} from the device couldn't be read</b>
     <ul>${errs.map(x => `<li><code>${esc(x.file)}</code>: ${esc(x.error)}</li>`).join("")}</ul>
     <p class="small">They were moved to the drive's <code>field-id/rejected</code> folder.</p><button type="button" class="btn small" data-act="field-dismiss">Dismiss</button></div>` : "";
-  const local = !field.onDrive ? `<div class="notice">No drive is connected, so these finds are kept on this computer. <a href="#drive">Choose a drive</a> to keep finds on it; the garden identifier reads and writes the drive.</div>` : "";
-  msg.hidden = !(eh || local);
-  if (changed("fieldMsg", local + eh)) msg.innerHTML = local + eh;
+  msg.hidden = !eh;
+  if (changed("fieldMsg", eh)) msg.innerHTML = eh;
 
   const ups = field.uploads.slice().reverse(), shown = ups;  // newest first
   const inUpload = shown.flatMap(u => u.entries);
@@ -1679,14 +1736,19 @@ function renderFieldStep() {
   const q = fieldQuery.trim(), upOf = new Map(shown.flatMap(u => u.entries.map(e => [e, u])));
   const inCat = inUpload.filter(e => (fieldCat === "all" || filterOf(e) === fieldCat) && matchQ(upOf.get(e), e, q));
   const nId = inCat.filter(e => !isNeeds(e)).length, nNeed = inCat.length - nId;
-  const tabs = `<button type="button" data-act="field-tab" data-tab="identified" aria-pressed="${fieldTab === "identified"}"><b>Identified (${nId})</b><small>Found and identified</small></button>
-    <button type="button" data-act="field-tab" data-tab="needs" aria-pressed="${fieldTab === "needs"}"><b>Needs identification (${nNeed})</b><small>The device wasn't sure: you identify it</small></button>`;
+  const tabs = `<button type="button" data-act="field-tab" data-tab="needs" aria-pressed="${fieldTab === "needs"}"><b>Needs identification (${nNeed})</b><small>The device wasn't sure: you identify it</small></button>
+    <button type="button" data-act="field-tab" data-tab="identified" aria-pressed="${fieldTab === "identified"}"><b>Identified (${nId})</b><small>Found and identified</small></button>`;
   if (changed("fieldTabs", tabs)) $("#field-tabs").innerHTML = tabs;
   // Each kind with how many finds it has on the tab you're on, so you can see at a glance where the pests are.
   const onTab = inUpload.filter(e => (fieldTab === "needs") === isNeeds(e) && matchQ(upOf.get(e), e, q));
   const chips = cats.length > 1 ? [["all", "Everything"], ...GARDEN_GROUPS.filter(([c]) => cats.includes(c))].map(([c, l]) =>
     `<button type="button" class="chip" data-act="field-cat" data-cat="${c}" aria-pressed="${fieldCat === c}">${esc(l)} <span class="chip-n">${onTab.filter(e => c === "all" || filterOf(e) === c).length}</span></button>`).join("") : "";
   if (changed("fieldCats", chips)) $("#field-cats").innerHTML = chips;
+  // The Filter button says which kind is showing (and how many), so nothing hides behind it unnoticed.
+  const fb = $("#field-filter-btn"), cur = GARDEN_GROUPS.find(([c]) => c === fieldCat);
+  fb.hidden = !chips;
+  fb.classList.toggle("on", fieldCat !== "all");
+  $("#field-filter-label").textContent = fieldCat !== "all" && cur ? `Filter: ${cur[1]} (${onTab.filter(e => filterOf(e) === fieldCat).length})` : "Filter";
   // The banner's numbers: every find, the pests, what still needs identifying, and how many were added to a zone.
   const allFinds = ups.flatMap(u => u.entries);
   const zoned = new Set((typeof cmp !== "undefined" && cmp?.sightings || []).filter(x => x.find).map(x => x.find.upload + "/" + x.find.entry)).size;
@@ -1698,11 +1760,13 @@ function renderFieldStep() {
   const ae = document.activeElement;
   if (ae && $("#field-list").contains(ae) && /^(TEXTAREA|INPUT)$/.test(ae.tagName)) return;
   const wiki = Object.entries(S.libraries).filter(([n]) => n.startsWith("wiktionary_")).map(([n, L]) => [n, L.file, picked.has(n)]);
-  const inZones = [(typeof cmp !== "undefined" && cmp?.sightings || []).map(x => [x.id, x.zone, x.find]), typeof pl !== "undefined" ? pl?.growing : null];
-  if (!changed("fieldList", [fieldRev, fieldLocal, fieldTab, fieldCat, q, [...fieldOpen], inZones, S.serving, wiki, S.kiwixHome, Object.values(S.libraries).map(L => L.file)])) return;
+  const inZones = [(typeof cmp !== "undefined" && cmp?.sightings || []).map(x => [x.id, x.zone, x.find, x.kind, x.resolved]), typeof pl !== "undefined" ? pl?.growing : null];
+  const sig = [fieldRev, fieldLocal, fieldTab, fieldCat, q, fieldInfoKey, inZones, S.serving, wiki, S.kiwixHome, Object.values(S.libraries).map(L => L.file)];
+  renderFindInfo(sig);
+  if (!changed("fieldList", sig)) return;
   KNOWN = knownIndex();
   const want = (u, e) => (fieldTab === "needs") === isNeeds(e) && (fieldCat === "all" || filterOf(e) === fieldCat) && matchQ(u, e, q);
-  const cards = shown.flatMap(u => u.entries.filter(e => want(u, e)).map(e => findCard(u, e))).join("");
+  const cards = shown.flatMap(u => u.entries.filter(e => want(u, e)).map(e => compactCard(u, e))).join("");
   let empty;
   if (q && ups.length) empty = `<p class="empty">No ${fieldTab === "needs" ? "finds that need identifying" : "identified finds"} match “${esc(q)}”.${(fieldTab === "needs" ? nId : nNeed) ? ` <button type="button" class="link-btn" data-act="field-tab" data-tab="${fieldTab === "needs" ? "identified" : "needs"}">See ${plural(fieldTab === "needs" ? nId : nNeed, "match", "matches")} in ${fieldTab === "needs" ? "Identified" : "Needs identification"}</button>` : ""}</p>`;
   else if (!ups.length) empty = `<div class="empty"><b>No uploads yet.</b><br>Plug the garden identifier into this drive and it saves its finds to the <code>field-id/inbox</code> folder. Commune imports them on its own as soon as the drive is plugged in.
@@ -1711,6 +1775,28 @@ function renderFieldStep() {
   else empty = `<p class="empty">Nothing identified here yet.${nNeed ? ` Check <button type="button" class="link-btn" data-act="field-tab" data-tab="needs">${plural(nNeed, "find", "finds")} that need identifying</button>.` : ""}</p>`;
   $("#field-list").innerHTML = cards || empty;
 }
+
+// The open find's pop-up: redrawn when its data changes, but not while you're typing in it.
+function openFindInfo(key) {
+  fieldInfoKey = key;
+  delete sigs.findInfo;
+  const dlg = $("#find-info");
+  if (!dlg.open) dlg.showModal();
+  render();
+  dlg.querySelector(".find-info-body").scrollTop = 0;
+}
+function renderFindInfo(sig) {
+  const dlg = $("#find-info");
+  if (!dlg.open || !fieldInfoKey) return;
+  const [uid, ...rest] = fieldInfoKey.split("/"), u = field?.uploads.find(x => x.id === uid), e = u?.entries.find(x => x.id === rest.join("/"));
+  if (!e) { dlg.close(); return; }
+  const ae = document.activeElement;
+  if (ae && dlg.contains(ae) && /^(TEXTAREA|INPUT)$/.test(ae.tagName)) return;
+  if (!changed("findInfo", sig)) return;
+  KNOWN = knownIndex();
+  $("#find-info-body").innerHTML = findCard(u, e);
+}
+$("#find-info").addEventListener("close", () => { fieldInfoKey = null; });
 
 // Notes save on their own a moment after you stop typing, and when you leave the box.
 async function saveNote(uid, eid, key) {
@@ -1738,7 +1824,7 @@ document.addEventListener("input", e => {
 document.addEventListener("focusout", e => {
   const t = e.target;
   if (t.dataset?.note && noteDrafts.has(t.dataset.note)) saveNote(t.dataset.upload, t.dataset.entry, t.dataset.note);
-  if (t.closest?.("#field-list")) setTimeout(() => { if (step() === "field") render(); }, 0);  // catch up on redraws held back while typing
+  if (t.closest?.("#field-list, #find-info")) setTimeout(() => { if (step() === "field") render(); }, 0);  // catch up on redraws held back while typing
 });
 // "Who speaks it in …": picking a country shows its share, and the same country is picked on every language card.
 document.addEventListener("change", e => {
@@ -1753,7 +1839,7 @@ document.addEventListener("change", e => {
 // "Identify it": what it is, plus a source (required), kept as a draft across redraws until it's sent.
 function confirmDraft(f) {
   const key = f.dataset.key, old = confirmDrafts.get(key) || {}, name = f.elements.name.value;
-  confirmDrafts.set(key, { name, sci: name === old.name ? old.sci || "" : "", ctype: f.elements.ctype.value,
+  confirmDrafts.set(key, { name, other: !!old.other, sci: name === old.name ? old.sci || "" : "", ctype: f.elements.ctype.value,
     ctitle: f.elements.ctitle.value, curl: f.elements.curl.value, cdetail: f.elements.cdetail.value });
   const opt = f.querySelector("[data-cite-optional]"); if (opt) opt.hidden = f.elements.ctype.value !== "expert";
 }
@@ -1767,7 +1853,7 @@ document.addEventListener("submit", async e => {
   const key = f.dataset.key, dr = confirmDrafts.get(key), say = m => { const el = f.querySelector("[data-confirm-msg]"); if (el) el.textContent = m; };
   const name = dr.name.trim(), title = dr.ctitle.trim(), detail = dr.cdetail.trim(), url = dr.curl.trim();
   clearFormErrors(f);
-  const errs = [...(name ? [] : [[f.elements.name, "Say what it is: pick one of the guesses above, or type it."]]),
+  const errs = [...(name ? [] : [[f.elements.name, dr.other ? "Type what it is." : "Say what it is: pick one of the choices above, or Other / add new to type it."]]),
     ...(title ? [] : [[f.elements.ctitle, "Add your source: the website, book or person you identified it with."]]),
     ...((url || dr.ctype !== "expert") && !/^https?:\/\/[^\s/]+\.\S*$/.test(url)
       ? [[f.elements.curl, url ? "That isn't a full web address. Start it with http:// or https://." : "Add the source's website, starting with https://: where this information can be found."]] : [])];
@@ -1814,14 +1900,24 @@ function openPopup(sel, btn) {
 const X_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
 // What's inside a package, as a drop-down list of single resources and websites.
 const detailsOpen = new Set();  // drop-downs the person opened, kept open across re-renders
+// A package card with a "What's inside" list opens and closes by clicking anywhere on it, not only on its arrow
+// (its own buttons, links and fields still do their own thing).
+document.addEventListener("click", e => {
+  const card = e.target.closest(".q-row, .pkg, .db-pkg");
+  const det = card?.querySelector("details.inside");
+  if (!det || e.target.closest("button, a, input, select, textarea, label, summary, details.inside > ul")) return;
+  det.open = !det.open;
+});
 document.addEventListener("toggle", e => {
   const k = e.target.dataset?.key; if (!k) return;
   e.target.open ? detailsOpen.add(k) : detailsOpen.delete(k);
+  // the same package in the other queue (pop-up or box) opens and closes with it
+  $$(`details[data-key="${CSS.escape(k)}"]`).forEach(d => { if (d.open !== e.target.open) d.open = e.target.open; });
 }, true);
 function insideList(key, libs, sites, removable) {
   const n = libs.length + sites.length;
   if (!n) return "";
-  const x = (act, label) => removable ? `<button type="button" class="icon-btn xs" ${act} aria-label="Remove ${esc(label)} from the queue" title="Remove">${X_ICON}</button>` : "";
+  const x = (act, label) => removable ? `<button type="button" class="icon-btn xs x-btn" ${act} aria-label="Remove ${esc(label)} from the queue" title="Remove">${X_ICON}</button>` : "";
   const rows = libs.map(k => { const L = S.libraries[k];
       return `<li><div class="grow"><span class="kind">Single resource</span><b>${esc(L?.title || k)}</b>${L?.summary ? `<p class="desc">${esc(L.summary)}</p>` : ""}<small class="muted">${fmt(libSize(k))}</small></div>${x(`data-act="pick" data-name="${esc(k)}"`, L?.title || k)}</li>`; })
     .concat(sites.map(w => `<li><div class="grow"><span class="kind">Single website</span><b>${esc(w.title)}</b><small class="muted">${esc(host(w.url))}</small></div>${x(`data-act="unpend" data-url="${esc(w.url)}"`, w.title)}</li>`));
@@ -1832,11 +1928,12 @@ function queueRow(kind, key, title, desc, sub) {
   return `<div class="q-row"><div class="grow"><span class="kind">${kind === "lib" ? "Single resource" : "Single website"}</span>
     <b>${esc(title)}</b>${desc ? `<p class="desc">${esc(desc)}</p>` : ""}<small class="muted">${esc(sub)}</small></div>
     ${kind === "site" ? `<button type="button" class="icon-btn sm" data-act="edit-site" data-kind="pending" data-key="${esc(key)}" aria-label="Edit ${esc(title)}" title="Edit topic or address">${ICON.edit}</button>` : ""}
-    <button type="button" class="icon-btn sm" ${act} aria-label="Remove ${esc(title)} from the queue" title="Remove">${X_ICON}</button></div>`;
+    <button type="button" class="icon-btn sm x-btn" ${act} aria-label="Remove ${esc(title)} from the queue" title="Remove">${X_ICON}</button></div>`;
 }
 // The queue's rows, the same in the Queue pop-up (top bar) and the queue box (bottom right of the Database).
 // Packages added as a whole show as one row; anything else shows on its own.
-function queueRowsHtml(where = "q") {
+function queueRowsHtml() {  // the same keys in both places, so a package opened in one is open in the other
+  const where = "q";
   const shownLibs = new Set(), shownSites = new Set(), rows = [];
   qPkgs.map(findPkg).filter(Boolean).forEach(p => {
     const libs = p.libraries.filter(k => picked.has(k) && !shownLibs.has(k));
@@ -1848,52 +1945,62 @@ function queueRowsHtml(where = "q") {
     rows.push(`<div class="q-row"><div class="grow"><span class="kind pkg-kind">Package</span>
       <b>${esc(p.name)}</b>${p.description ? `<p class="desc">${esc(p.description)}</p>` : ""}
       <small class="muted">${esc(parts)}${size ? " · " + fmt(size) : ""}</small>${insideList(where + ":" + p.id, libs, sites, true)}</div>
-      <button type="button" class="icon-btn sm" data-act="q-pkg-del" data-id="${esc(p.id)}" aria-label="Remove the ${esc(p.name)} package from the queue" title="Remove">${X_ICON}</button></div>`);
+      <button type="button" class="icon-btn sm x-btn" data-act="q-pkg-del" data-id="${esc(p.id)}" aria-label="Remove the ${esc(p.name)} package from the queue" title="Remove">${X_ICON}</button></div>`);
   });
   [...picked].filter(k => !shownLibs.has(k)).forEach(k => rows.push(queueRow("lib", k, S.libraries[k]?.title || k, S.libraries[k]?.summary, fmt(libSize(k)))));
   pending.filter(x => !shownSites.has(x.url)).forEach(x => rows.push(queueRow("site", x.url, x.title, "", host(x.url))));
   return rows.join("") || `<p class="empty">Your queue is empty.</p>`;
 }
-function renderQueue() {
+// The queue's buttons, the same in the Queue pop-up (top bar) and the queue box (bottom right).
+function queueFootHtml() {
   const n = cartCount();
-  $("#queue-summary").textContent = n ? `${plural(n, "item", "items")} · ${fmt(cartSize())}` : "";
-  const html = queueRowsHtml("q");
-  if (changed("queue", html)) $("#queue-list").innerHTML = html;
+  if (!n) return `<span class="grow"></span><a class="btn small primary" href="#pick">Choose topics</a>`;
   let fit = "";
-  if (n && hasDrive()) { const f = cartFit(S.drive); fit = `<span class="small ${f.over ? "warn-text" : "muted"}">${esc(f.sub)}</span>`; }
-  const foot = n
-    ? `${fit ? `<div class="q-fit">${fit}</div>` : ""}<button type="button" class="btn small ghost" data-act="clear">Clear</button><button type="button" class="btn small" data-act="save-pkg">+ Create package</button>
-       <span class="grow"></span>
-       ${hasDrive() ? `<button type="button" class="btn small primary" data-act="go">Download &amp; continue</button>` : `<a class="btn small primary" href="#drive">Choose drive →</a>`}`
-    : `<span class="grow"></span><a class="btn small" href="#pick">Choose topics</a>`;
+  if (hasDrive()) { const f = cartFit(S.drive); fit = `<span class="small ${f.over ? "warn-text" : "muted"}">${esc(f.sub)}</span>`; }
+  return `${fit ? `<div class="q-fit">${fit}</div>` : ""}<button type="button" class="btn small ghost" data-act="clear">Clear</button>
+    <button type="button" class="btn small q-pkg-add" data-act="save-pkg" aria-label="Save the queue as a package" title="Save the queue as a package">+ ${ICON_PKG}</button><span class="grow"></span>
+    ${hasDrive() ? `<button type="button" class="btn small primary" data-act="go">Download this queue</button>` : `<a class="btn small primary" href="#drive">Choose a drive →</a>`}`;
+}
+const queueSum = n => n ? `${plural(n, "item", "items")} · ${fmt(cartSize())}` : "Empty: add topics on the Database page";
+function renderQueue() {
+  $("#queue-summary").textContent = queueSum(cartCount());
+  const html = queueRowsHtml();
+  if (changed("queue", html)) $("#queue-list").innerHTML = html;
+  const foot = queueFootHtml();
   if (changed("queueFoot", foot)) $("#queue-foot").innerHTML = foot;
 }
 $("#queue-btn").onclick = e => { delete sigs.queue; delete sigs.queueFoot; renderQueue(); openPopup("#queue", e.currentTarget); e.currentTarget.setAttribute("aria-expanded", "true"); };
+$("#field-filter-btn").onclick = e => { openPopup("#field-filter", e.currentTarget); e.currentTarget.setAttribute("aria-expanded", "true"); };
+$("#field-filter").addEventListener("close", () => $("#field-filter-btn").setAttribute("aria-expanded", "false"));
 $("#queue").addEventListener("close", () => $("#queue-btn").setAttribute("aria-expanded", "false"));
 
-// ------------------------------------------------------------------ queue box (Database page, bottom right)
-// Shows as soon as something is in the queue: the same list as the Queue pop-up, plus saving it as a package (+ box)
-// and downloading it. The queue is itself a package: download it now, or save it for later.
+// ------------------------------------------------------------------ queue box (landing page and Database, bottom right)
+// The same list as the Queue pop-up, plus saving it as a package (+ box) and downloading it. The queue is itself a
+// package: download it now, or save it for later. It's dark green everywhere. On the landing page it's always there; on
+// the Database it shows as soon as something is in the queue. Its count pops each time something is added.
 let qDockMin = store.get("commune.qdockMin", true);  // starts as just its title bar; click it to open
+let qDockLast = null;
 function renderQDock(st) {
-  const box = $("#q-dock"), n = cartCount();
-  box.hidden = st !== "pick" || !n;
+  const box = $("#q-dock"), n = cartCount(), home = st === "home";
+  box.hidden = !(home || (st === "pick" && n));
+  const count = $("#q-dock-count");
+  if (qDockLast !== null && n > qDockLast) { count.classList.remove("bump"); void count.offsetWidth; count.classList.add("bump"); }
+  qDockLast = n;
   if (box.hidden) return;
   box.classList.toggle("min", qDockMin);
-  $("#q-dock-sum").textContent = `${plural(n, "item", "items")} · ${fmt(cartSize())}`;
+  box.classList.toggle("is-empty", !n);
+  count.textContent = n;
+  $("#q-dock-sum").textContent = queueSum(n);
+  $("#q-dock-save").hidden = !n;
   $("#q-dock-min").setAttribute("aria-expanded", String(!qDockMin));
   $("#q-dock-min").setAttribute("aria-label", qDockMin ? "Show your queue" : "Make the queue box smaller");
-  const html = queueRowsHtml("d");
+  const html = queueRowsHtml();
   if (changed("qDock", html)) $("#q-dock-list").innerHTML = html;
-  let fit = "";
-  if (hasDrive()) { const f = cartFit(S.drive); fit = `<span class="small ${f.over ? "warn-text" : "muted"}">${esc(f.sub)}</span>`; }
-  const foot = `${fit ? `<div class="q-fit">${fit}</div>` : ""}<button type="button" class="btn small ghost" data-act="clear">Clear</button>
-    <button type="button" class="btn small q-pkg-add" data-act="save-pkg" aria-label="Save the queue as a package" title="Save the queue as a package">+ ${ICON_PKG}</button><span class="grow"></span>
-    ${hasDrive() ? `<button type="button" class="btn small primary" data-act="go">Download this queue</button>` : `<a class="btn small primary" href="#drive">Choose a drive →</a>`}`;
+  const foot = queueFootHtml();
   if (changed("qDockFoot", foot)) $("#q-dock-foot").innerHTML = foot;
 }
 // Click anywhere on its title bar (or the arrow) to open or close it.
-$("#q-dock-head").onclick = () => { qDockMin = !qDockMin; store.set("commune.qdockMin", qDockMin); renderQDock(step()); };
+$("#q-dock-head").onclick = e => { if (e.target.closest("[data-act]")) return; qDockMin = !qDockMin; store.set("commune.qdockMin", qDockMin); renderQDock(step()); };
 
 // ------------------------------------------------------------------ edit a topic
 let editingTopic = null, topicLibs = [], topicOff = new Set();  // libraries listed in the dialog, and the unticked ones
@@ -1991,7 +2098,7 @@ $("#edit-pkg-form").onsubmit = async e => {
     pkgStatus = `Saved changes to “${r.name}”.`;
     notice(`Saved changes to “${esc(r.name)}”.`);
   } catch (err) { notice(esc(err.message), "error"); $("#edit-pkg").close(); }
-  delete sigs.pkgs; delete sigs.favs;
+  delete sigs.pkgs;
   await refresh();
 };
 $("#edit-pkg-reset").onclick = async () => {
@@ -2012,8 +2119,8 @@ document.addEventListener("click", e => {
   const close = e.target.closest("[data-close]");
   if (close) { close.closest("dialog").close(); return; }
   // Anywhere on a resource's row (not its own buttons or version list) adds it to the queue, or takes it out.
-  const row = e.target.closest(".lib.pickable");
-  if (row && !e.target.closest("button, a, select, input, label")) { row.querySelector(".lib-pick")?.click(); return; }
+  const row = e.target.closest(".lib[data-librow]");
+  if (row && !e.target.closest("button, a, select, input, label")) { openLibInfo(row.dataset.librow); return; }
   const link = e.target.closest('dialog a[href^="#"]');  // a step link inside a pop-up: go there and close the pop-up
   if (link) link.closest("dialog").close();
   const el = e.target.closest("[data-act]");
@@ -2046,8 +2153,6 @@ document.addEventListener("click", e => {
       break;
     case "save-pkg": openSavePackage(); break;
     case "pkg-export": { const p = findPkg(d.id); if (p) exportPackage(p); break; }
-    case "fav": act(() => api("/api/favorite", { id: d.id, favorite: !isFav(d.id), defaults: COMMUNE_PACKS.map(p => p.id) })); break;
-    case "home-dl": homeDownload(d.id, el); break;
     case "open-packages": openPackages(el); break;
     case "goto-cat": cat = d.id; store.set("commune.cat", cat); location.hash = "#pick"; break;
     case "pkg-del": {
@@ -2056,6 +2161,7 @@ document.addEventListener("click", e => {
         act(() => api("/api/packages/delete", { id: p.id })).then(() => { pkgStatus = `Deleted “${p.name}”.`; renderPackages(); });
       break;
     }
+    case "topics-more": topicsAll = true; render(); break;
     case "cat":
       cat = d.id; store.set("commune.cat", cat); $("#filter").value = ""; render();
       $("#step-pick").scrollIntoView({ block: "start" });
@@ -2070,6 +2176,8 @@ document.addEventListener("click", e => {
       if (confirm(`Delete ${d.file} from the drive?`)) act(() => api("/api/delete", { file: d.file }), "Removed from the drive. Build again to update the home page.");
       break;
     case "preview-lib": openPreview({ type: "lib", name: d.name }); break;
+    case "lib-info": openLibInfo(d.name); break;
+    case "lib-note-save": saveLibNote(); break;
     case "preview-site": openPreview({ type: "site", url: d.url, title: d.title, topic: d.topic, pageLimit: +d.pages || 0 }); break;
     case "pv-site": togglePending({ url: pv.url, title: pv.title, topic: pv.topic, pageLimit: pv.pageLimit || 200 }); break;
     case "add-site": openQA(d.topic); break;
@@ -2089,40 +2197,47 @@ document.addEventListener("click", e => {
     case "side-pkgs-more": pkgStatus = ""; delete sigs.pkgs; renderPackages(); openPopup("#packages", el); break;
     case "pkg-toggle": { const p = findPkg(d.id); if (p) (pkgQueued(p) ? removePackageFromCart(p) : addPackageToCart(p)); break; }
     case "pv-copy": copyLink($("#pv-open").href, el); break;
-    case "field-tab": fieldTab = d.tab; store.set("commune.fieldTab", fieldTab); render(); break;
-    case "field-cat": fieldCat = d.cat; store.set("commune.fieldCat", fieldCat); render(); break;
-    case "field-zone": {  // "Add to a planter zone": a pop-up (compare.js), without leaving the page
+    case "field-tab": fieldTab = d.tab; render(); break;
+    case "field-cat": fieldCat = d.cat; store.set("commune.fieldCat", fieldCat); if ($("#field-filter").open) $("#field-filter").close(); render(); break;
+    case "field-zone": {  // "Add to planter": a pop-up (compare.js), without leaving the page
       const [uid, ...rest] = d.key.split("/"), f = findLocal(uid, rest.join("/"));
       // One that still needs identifying goes in under its name or the device's best guess, which can be changed.
       if (f) plAddFind({ upload: uid, entry: f.id, name: f.name || f.candidates?.[0]?.name || "", category: f.category, kind: sightingKind(f), unknown: isNeeds(f) });
       break;
     }
-    case "field-open":
-      fieldOpen.has(d.key) ? fieldOpen.delete(d.key) : fieldOpen.add(d.key);
-      fieldLocal++; render();
-      if (fieldOpen.has(d.key)) document.querySelector(`.find[data-key="${CSS.escape(d.key)}"]`)?.scrollIntoView({ block: "nearest" });
+    case "field-resolve": {  // "Resolved?": a pop-up (compare.js) asking how the problem ended
+      const [uid, ...rest] = d.key.split("/"), f = findLocal(uid, rest.join("/"));
+      if (f) plOpenResolve({ upload: uid, entry: f.id, name: f.name || f.candidates?.[0]?.name || "this find" });
       break;
+    }
+    case "field-open": openFindInfo(d.key); break;
     case "field-pick": {  // one of the device's guesses: fill it in, then ask for the source
       const old = confirmDrafts.get(d.key) || { ctype: "website", ctitle: "", curl: "", cdetail: "" };
-      confirmDrafts.set(d.key, { ...old, name: d.name, sci: d.sci });
+      confirmDrafts.set(d.key, { ...old, name: d.name, sci: d.sci, other: false });
       fieldLocal++; render();
       document.querySelector(`.find-confirm[data-key="${CSS.escape(d.key)}"] [name=ctitle]`)?.focus();
+      break;
+    }
+    case "field-other": {  // none of the device's guesses: type your own name for it
+      const old = confirmDrafts.get(d.key) || { ctype: "website", ctitle: "", curl: "", cdetail: "" };
+      confirmDrafts.set(d.key, { ...old, name: old.other ? old.name : "", sci: "", other: true });
+      fieldLocal++; render();
+      document.querySelector(`.find-confirm[data-key="${CSS.escape(d.key)}"] [name=name]`)?.focus();
       break;
     }
     case "field-goto": {  // show one find, opened, wherever it is
       const [uid, eid] = d.key.split("/"), f = findLocal(uid, eid);
       if (!f) break;
       fieldCat = "all"; fieldQuery = ""; $("#field-search").value = "";
-      fieldTab = isNeeds(f) ? "needs" : "identified"; fieldOpen.add(d.key);
-      fieldLocal++; render();
-      document.querySelector(`.find[data-key="${CSS.escape(d.key)}"]`)?.scrollIntoView({ block: "start", behavior: "smooth" });
+      fieldTab = isNeeds(f) ? "needs" : "identified";
+      fieldLocal++; openFindInfo(d.key);
       break;
     }
     case "field-unconfirm": act(() => api("/api/field/unconfirm", { upload: d.upload, entry: d.entry }), "Moved it to Needs identification."); break;
     case "field-say": fieldSay(d.text, d.lang); break;
     case "field-sample":
       act(() => api("/api/field/sample", {}), r => {
-        if (!r.duplicate) { fieldTab = "identified"; fieldCat = "all"; store.set("commune.fieldTab", "identified"); }
+        if (!r.duplicate) { fieldTab = "identified"; fieldCat = "all"; }
         return r.duplicate ? "The sample finds are already here." : `Loaded ${plural(r.count, "sample find", "sample finds")}. Delete them any time under Uploads on the Database page.`;
       });
       break;

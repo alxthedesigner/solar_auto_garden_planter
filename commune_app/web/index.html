@@ -15,7 +15,7 @@
     </button>
     <a class="brand" href="#home" aria-label="Commune home">
       <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 4 3 28h26z" fill="currentColor"/><path d="M16 18 12 28h8z"/></svg>
-      <div><h1>Commune</h1><p class="page-name" id="page-name" hidden></p></div>
+      <div><h1>Commune</h1></div>
     </a>
     <div class="head-actions">
       <!-- Icons only; the button for the page you're on, or the pop-up that's open, shows its name too. -->
@@ -47,68 +47,59 @@
   <section id="step-home" class="step home" hidden>
     <div class="hero">
       <h2 class="hero-title">Expand Your Knowledge and Build Community</h2>
-      <p class="hero-lead">Commune is an offline library that gives you the hands-on skills to build a self-sufficient community that can work together for the public good. This system is built for portability and to avoid subscriptions, hidden data collection, restrictions, and full reliance on the internet.</p>
+      <p class="hero-lead">Commune is an offline resource to interact with you automatic solar planter, to create your own critical infrastructure, and to facilitate your own hands-on skills development. Built for portability and to avoid subscriptions, hidden data collection, and ISP reliance.</p>
       <!-- app.js moves the Planter, Database, Garden ID and Packages buttons here from the top bar on this page only -->
       <div class="hero-nav" id="hero-nav" role="group" aria-label="Go to"></div>
-      <div class="hero-actions">
-        <a class="btn big hero-cta" href="#pick">Explore Topics →</a>
-        <a class="btn big hero-cta2" href="#drive">Choose Drive…</a>
-      </div>
     </div>
 
     <div class="why-grid">
       <section class="card why">
         <span class="why-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20 12 4l9 16z"/><path d="M12 4v16M9 20l3-6 3 6"/></svg></span>
         <h3>Self-Sufficiency</h3>
-        <p class="muted small">Build the basic skills to look after yourself and provide service to your community. Learn how to gather food and water, build shelter, render first aid, and more.</p>
+        <p class="muted small">Automatically grow your own produce and learn relevant skills based on your unique personal and community needs.</p>
       </section>
       <section class="card why">
         <span class="why-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/></svg></span>
         <h3>Infrastructure</h3>
-        <p class="muted small">Fix systems and build your own infrastructure. Search tech repair guides, electrical connections, electronics, and communication networks.</p>
+        <p class="muted small">Build your own infrastructure - and have the skills to use and fix it.</p>
       </section>
       <section class="card why">
         <span class="why-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></svg></span>
         <h3>Real World Knowledge</h3>
-        <p class="muted small">Combine your online research and real world findings into a personalized continuous learning library built from your own experiences in nature, abroad, and in unfamiliar territory.</p>
+        <p class="muted small">Build a continuous learning database from your own experiences, research, and interests.</p>
       </section>
     </div>
 
-    <section class="card fav" aria-labelledby="fav-title">
-      <div class="fav-head">
-        <div class="grow">
-          <h2 id="fav-title" class="section-title">Favorites</h2>
-          <p class="muted small" id="fav-hint">Download in one click to your drive.</p>
-        </div>
-      </div>
-      <p class="small muted" id="home-drive-note"></p>
-      <div id="fav-list" class="fav-grid"></div>
-      <div class="row-actions">
-        <a class="link-btn" href="#pick">See all packages</a>
-      </div>
-    </section>
 
-    <section class="card field-id" aria-labelledby="fid-title">
-      <div class="grow">
-        <h2 id="fid-title" class="section-title">Garden identification</h2>
-        <p class="muted">Scan the plants, pests and animals in your planter with the garden identifier. It looks them up in your library and says what they are, whether they harm your plants and what to do. Add a pest to a planter zone in one click, and it counts in the Planter's Compare and Log tabs.</p>
-        <p class="small" id="fid-stats"></p>
-      </div>
-      <div class="row-actions" id="fid-actions"></div>
-    </section>
+    <!-- At a glance: the most important numbers from the Planter, Garden ID and Database (app.js renderHomeStep) -->
+    <div class="glance-grid" aria-label="At a glance">
+      <section class="card glance" id="glance-planter" aria-labelledby="gl-pl-title">
+        <h2 class="glance-title" id="gl-pl-title"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 14h12l-1.5 6h-9zM12 14V8M12 8c0-2.5 2-4 5-4 0 3-2 4.5-5 4.5M12 10c0-2-1.6-3.5-4.5-3.5 0 2.5 1.8 3.5 4.5 3.5"/></svg>Planter</h2>
+        <div class="glance-stats" id="gl-pl-stats"></div>
+        <div class="glance-note" id="gl-pl-note"></div>
+        <a class="btn primary glance-open" href="#planter">Open Planter</a>
+      </section>
+      <section class="card glance" id="glance-field" aria-labelledby="gl-fid-title">
+        <h2 class="glance-title" id="gl-fid-title"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><path d="M12 16c-2.5 0-4-1.8-4-4.5C8 9 10 8 12 8s4 1 4 3.5c0 2.7-1.5 4.5-4 4.5zM12 16v-5"/></svg>Garden ID</h2>
+        <div class="glance-stats" id="gl-fid-stats"></div>
+        <div class="glance-note" id="gl-fid-note"></div>
+        <a class="btn primary glance-open" href="#field" id="gl-fid-open">Open Garden ID</a>
+      </section>
+      <section class="card glance" id="glance-db" aria-labelledby="gl-db-title">
+        <h2 class="glance-title" id="gl-db-title"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h5v15H4zM9 5h5v15H9zM14.5 6.2l4.3-1.2 3.2 14-4.3 1.2z"/></svg>Database</h2>
+        <div class="glance-stats" id="gl-db-stats"></div>
+        <div class="glance-note" id="gl-db-note"></div>
+        <a class="btn primary glance-open" href="#pick">Open Database</a>
+      </section>
+    </div>
 
-    <section class="card field-id" aria-labelledby="pl-title">
-      <div class="grow">
-        <h2 id="pl-title" class="section-title">Planter</h2>
-        <p class="muted">The solar planter waters itself from its rainwater tank when the soil gets dry. Its readings (soil moisture, temperature, battery, tank) arrive here through the planter bridge, and you choose how it waters each zone.</p>
-        <div class="small" id="pl-stats"></div>
-      </div>
-      <div class="row-actions"><a class="btn primary big" href="#planter">Open planter</a></div>
-    </section>
+    
   </section>
 
   <!-- Planter: readings from the automated planter, and its watering settings -->
   <section id="step-planter" class="step" hidden>
+    <!-- Notices (no readings yet, settings changed on the planter…) sit at the top, above the banner -->
+    <div id="pl-msg" class="top-msgs"></div>
     <!-- Banner laid out like the Database's and Garden ID's, in the light look: what it is, its numbers, how it reports in -->
     <div class="hero db-hero garden-hero pl-hero">
       <h2 class="hero-title hero-logo"><span class="hero-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 14h12l-1.5 6h-9zM12 14V8M12 8c0-2.5 2-4 5-4 0 3-2 4.5-5 4.5M12 10c0-2-1.6-3.5-4.5-3.5 0 2.5 1.8 3.5 4.5 3.5"/></svg></span><span>Planter</span></h2>
@@ -116,7 +107,6 @@
       <div class="db-stats" id="pl-hero-stats"></div>
       <div class="pl-hero-conn"><span class="pill" id="pl-conn"></span><button class="btn" type="button" id="pl-check">Check for new readings</button></div>
     </div>
-    <div id="pl-msg"></div>
     <div class="seg pl-tabs" id="pl-tabs" role="tablist" aria-label="Planter pages">
       <button type="button" role="tab" id="pl-tab-water" data-pltab="water" aria-controls="pl-water"><b>Watering</b><small>Zones, plants and settings</small></button>
       <button type="button" role="tab" id="pl-tab-compare" data-pltab="compare" aria-controls="pl-compare"><b>Compare &amp; impact</b><small>Auto planter vs. a normal garden</small></button>
@@ -128,7 +118,6 @@
     <div id="pl-water" class="pl-tab" role="tabpanel" aria-labelledby="pl-tab-water">
       <div class="pl-cols2">
         <div class="pl-main">
-          <div class="pl-head"><h3>Zones</h3><span class="small muted">Changes save right away and reach the planter the next time it reports in.</span></div>
           <div id="pl-zones" class="pl-zones"></div>
           <hr class="pl-sep">
           <div id="pl-now" class="pl-tiles"></div>
@@ -143,24 +132,26 @@
             <div class="pl-fold-head"><h3>Log something</h3><button type="button" class="icon-btn" data-fold="log" aria-controls="pl-fold-log"></button></div>
             <div id="pl-fold-log" hidden><div class="pl-logbtns" data-logbtns></div><p class="small muted">Each one opens a short form right here. Sensors fill in the rest by themselves.</p></div>
           </section>
-          <section class="card pl-fold">
-            <div class="pl-fold-head"><h3>Planter settings</h3><button type="button" class="icon-btn" data-fold="settings" aria-controls="pl-fold-settings"></button></div>
-            <div id="pl-fold-settings" hidden><form id="pl-settings" autocomplete="off"></form></div>
-          </section>
         </aside>
       </div>
     </div>
 
-    <!-- A plant's journey, opened from its box in a zone (compare.js) -->
-    <div id="pl-journey" class="pl-tab" role="region" aria-label="Plant journey" hidden></div>
+    <!-- A plant's journey: a pop-up opened from its box in a zone (compare.js). Its own pop-ups (the ? and the log forms)
+         open on top of it. -->
+    <div id="pl-jmodal" class="pl-overlay pl-jmodal" hidden>
+      <div class="pl-dialog pl-jdialog" role="dialog" aria-modal="true" aria-label="Plant journey">
+        <button type="button" class="icon-btn pl-jclose" data-jclose aria-label="Close the plant journey"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        <div id="pl-journey"></div>
+      </div>
+    </div>
 
     <!-- Compare & impact: the auto planter against a normal, hand-watered garden (compare.js) -->
     <div id="pl-compare" class="pl-tab" role="tabpanel" aria-labelledby="pl-tab-compare" hidden>
-      <div class="pl-head"><h3 class="pl-h1">Compare &amp; impact</h3><div class="seg" id="cmp-span" role="group" aria-label="Time span"></div></div>
-      <div id="cmp-msg"></div>
+      <div id="cmp-msg" class="top-msgs"></div>
+      <div class="pl-head pl-head-end"><div class="seg" id="cmp-span" role="group" aria-label="Time span"></div></div>
       <div class="pl-cols2">
         <div class="pl-main">
-          <section class="card cmp-green">
+          <section class="card">
             <div class="pl-head"><h3>Planter vs gardening impact</h3><div class="chips" id="cmp-cats" role="group" aria-label="Group"></div></div>
             <div id="cmp-impact"></div>
           </section>
@@ -180,11 +171,10 @@
 
     <!-- Log: every metric and every change, reports, email reports and how the planter reaches Commune (compare.js, planter.js) -->
     <div id="pl-log" class="pl-tab" role="tabpanel" aria-labelledby="pl-tab-log" hidden>
-      <div><h3 class="pl-h1">Log</h3><p class="muted">Tracks every metric and every change. Download them to this computer or the planter's SD card, or get them by email.</p></div>
       <div class="pl-cols2">
         <div class="pl-main">
           <div class="pl-head"><div class="seg" id="log-views" role="group" aria-label="Which log"></div><button class="btn primary" type="button" data-open="download">Download report</button></div>
-          <section class="card cmp-green" id="log-metrics">
+          <section class="card" id="log-metrics">
             <div class="pl-head"><div><h3>Metrics log</h3><p class="small muted" id="log-period"></p></div><div class="seg" id="log-span" role="group" aria-label="Time span"></div></div>
             <form id="log-dates" class="inline-form" autocomplete="off" hidden>
               <label>From<input type="date" name="from"></label><label>To<input type="date" name="to"></label>
@@ -238,7 +228,7 @@
 
   </section>
 
-  <!-- Every pop-up on the Planter page (forms to log something, settings, downloads), and "Add to a planter zone" on
+  <!-- Every pop-up on the Planter page (forms to log something, settings, downloads), and "Add to planter" on
        Garden identification (compare.js). Outside both pages, so either can open it. -->
   <div id="pl-modal" class="pl-overlay" hidden><div class="pl-dialog" id="pl-dialog" role="dialog" aria-modal="true" aria-labelledby="pl-modal-title"></div></div>
 
@@ -290,7 +280,7 @@
         </div>
         <div class="card">
           <h3>What happens to the drive</h3>
-          <p class="muted small" id="folder-note">We add one folder, <b>OfflineLibrary</b>. Nothing else on the drive is changed or deleted.</p>
+          <p class="muted small" id="folder-note">We add one folder, <b>OfflineCommuneData</b>. Nothing else on the drive is changed or deleted.</p>
           <p class="muted small">Best format: <b>exFAT</b>. It works on Mac, Windows and Linux and holds big files.</p>
         </div>
       </aside>
@@ -301,19 +291,13 @@
   <section id="step-pick" class="step" hidden>
     <!-- Database portal banner, in the landing page's colours -->
     <div class="hero db-hero">
-      <h2 class="hero-title hero-logo"><span class="hero-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="5.5" rx="8" ry="3"/><path d="M4 5.5v13c0 1.7 3.6 3 8 3s8-1.3 8-3v-13M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg></span><span>The Commune Database</span></h2>
-      <p class="hero-lead">An offline database where you add websites and other resources, download the info you need onto a portable or external hard drive, and keep the internet in your pocket with no ISP needed. </p>
+      <h2 class="hero-title hero-logo"><span class="hero-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="5.5" rx="8" ry="3"/><path d="M4 5.5v13c0 1.7 3.6 3 8 3s8-1.3 8-3v-13M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg></span><span>Commune Database</span></h2>
+      <p class="hero-lead">Offline database for browsable, interactive websites - no ISP needed. Find your websites online, add them to this database, and to download them to take everything offline. </p>
       <label class="db-search">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
-        <input id="filter" type="search" placeholder="Search the database: first aid, water, gardening, radio…" aria-label="Search topics and libraries" autocomplete="off">
+        <input id="filter" type="search" placeholder="Search this database to take your websites offline" aria-label="Search topics and libraries" autocomplete="off">
       </label>
       <div class="db-stats" id="db-stats"></div>
-      <!-- Your saved packages: + adds a whole package to the queue; What's inside lists its resources -->
-      <section class="db-pkgs" aria-labelledby="db-pkgs-title">
-        <div class="db-pkgs-head"><h3 id="db-pkgs-title">Your packages</h3><span class="small" id="db-pkgs-sum"></span>
-          <button type="button" class="link-btn" data-act="open-packages">All packages</button></div>
-        <div class="db-pkg-list" id="db-pkg-list"></div>
-      </section>
     </div>
     <div class="layout">
       <div class="col-main">
@@ -326,6 +310,7 @@
           </button>
         </div>
         <div id="topics" class="topic-grid"></div>
+        <div class="topics-more" id="topics-more" hidden><button type="button" class="link-btn" data-act="topics-more"></button></div>
       </div>
       <nav class="card sidebar" aria-label="Topics">
         <div class="eyebrow">Topics</div>
@@ -336,71 +321,83 @@
         </div>
       </nav>
     </div>
+    <!-- Your saved packages: + adds a whole package to the queue; What's inside lists its resources -->
+    <section class="db-pkgs" aria-labelledby="db-pkgs-title">
+      <div class="db-pkgs-head"><h3 id="db-pkgs-title">Your packages</h3><span class="small" id="db-pkgs-sum"></span>
+        <button type="button" class="link-btn" data-act="open-packages">All packages</button></div>
+      <div class="db-pkg-list" id="db-pkg-list"></div>
+    </section>
   </section>
 
   <!-- Garden identification: plants, pests and animals uploaded by the garden identifier device -->
   <section id="step-field" class="step" hidden>
+    <div id="field-errors" class="top-msgs" hidden></div>
     <!-- Banner laid out like the Database's, in the light look: search, numbers and the kinds of finds -->
     <div class="hero db-hero garden-hero">
       <h2 class="hero-title hero-logo"><span class="hero-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><path d="M12 16c-2.5 0-4-1.8-4-4.5C8 9 10 8 12 8s4 1 4 3.5c0 2.7-1.5 4.5-4 4.5zM12 16v-5"/></svg></span><span>Garden identification</span></h2>
-      <p class="hero-lead" id="field-lead">The plants, pests and animals your garden identifier found. Press <b>Add to a planter zone</b> on any of them, identified or not, to count it in the Planter's Compare and Log tabs.</p>
+      <p class="hero-lead" id="field-lead">Identify the plants, pests and animals you find in and around your garden.</p>
       <label class="db-search">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
         <input type="search" id="field-search" placeholder="Search your finds: aphids, slugs, mold, notes…" aria-label="Search your finds" autocomplete="off">
       </label>
       <div class="db-stats" id="field-stats"></div>
-      <div class="chips hero-chips" id="field-cats" role="group" aria-label="Kind of find"></div>
     </div>
-    <div id="field-errors" hidden></div>
     <div id="field-body" class="field-body">
-      <div class="seg field-tabs" id="field-tabs" role="group" aria-label="Which finds"></div>
+      <!-- Identified | Needs identification, and to their right the Filter button: the kinds of finds sit in its pop-up -->
+      <div class="field-tabs-row">
+  <div class="seg field-tabs" id="field-tabs" role="group" aria-label="Which finds"></div>
+      <button type="button" class="btn field-filter-btn" id="field-filter-btn" aria-haspopup="dialog" aria-controls="field-filter" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg><span id="field-filter-label">Filter</span></button>
+      </div>
       <div id="field-list" class="find-list"></div>
     </div>
   </section>
 
   <!-- Step 3 -->
   <section id="step-build" class="step" hidden>
-    <div class="card intro">
-      <div class="grow">
-        <h2 class="title">Build &amp; test your drive</h2>
-        <p class="muted">Four short parts, top to bottom. You can leave and come back: downloads keep going, and you can build again at any time.</p>
+    <!-- Notices (downloads still going, a reader that's missing) sit at the top, above the banner -->
+    <div id="build-msg" class="top-msgs"><p class="notice warn" id="build-warn" hidden></p></div>
+    <!-- Banner laid out like the Planter's and Garden ID's, in the light look -->
+    <div class="hero db-hero garden-hero build-hero">
+      <h2 class="hero-title hero-logo"><span class="hero-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="10" rx="2"/><path d="M7 11h.01M11 11h6M21 10v4"/></svg></span><span>Build &amp; test your drive</span></h2>
+      <p class="hero-lead">Four short parts, top to bottom. You can leave and come back: downloads keep going, and you can build again at any time.</p>
+      <div class="db-stats" id="build-stats"></div>
+    </div>
+    <!-- Four parts in two columns, numbered across the rows: 1 downloads and 3 build on the left, 2 computers and 4 test on the right -->
+    <div class="build-grid">
+      <div class="build-col">
+      <section class="card part" id="part-downloads">
+        <header><span class="part-num">1</span><h3 class="grow">Let your downloads finish</h3><span class="muted small strong" id="dl-summary"></span></header>
+        <div id="build-jobs" class="job-list"></div>
+        <a href="#pick" class="link-green">+ Add more libraries or websites</a>
+      </section>
+      <section class="card part" id="part-build">
+        <header><span class="part-num">3</span><h3>Build the drive</h3></header>
+        <p class="muted small">Makes the home page that links to everything, and adds the START files you double-click to open the library. Build again whenever you add something new.</p>
+        <div id="build-box" class="status-box"></div>
+        <button class="btn primary big" id="build" type="button">Build drive</button>
+      </section>
+      </div>
+      <div class="build-col">
+      <section class="card part" id="part-computers">
+        <header><span class="part-num">2</span><h3>Which computers should open this drive?</h3></header>
+        <p class="muted small">We put a small reader app on the drive for each one you tick (about 10 MB each). Ticking them all is safest: you may not know what computer you'll find. Ticked one after building? Build again to add it.</p>
+        <div id="platforms" class="platform-grid"></div>
+        <p class="note">Phones and tablets don't need this. Install the free Kiwix app, then open the files in the drive's <b>zim</b> folder.</p>
+      </section>
+      <section class="card part" id="part-test">
+        <header><span class="part-num">4</span><h3>Test it on this computer</h3></header>
+        <p class="muted small">Opens the library from the drive, the same way it will work with no internet.</p>
+        <div id="test-area"></div>
+      </section>
       </div>
     </div>
-    <div class="two-col">
-      <div class="col-stack">
-        <section class="card part">
-          <header><span class="part-num">1</span><h3 class="grow">Let your downloads finish</h3><span class="muted small strong" id="dl-summary"></span></header>
-          <div id="build-jobs" class="job-list"></div>
-          <a href="#pick" class="link-green">+ Add more libraries or websites</a>
-        </section>
-        <section class="card part">
-          <header><span class="part-num">2</span><h3>Which computers should open this drive?</h3></header>
-          <p class="muted small">We put a small reader app on the drive for each one you tick (about 10 MB each). Ticking them all is safest: you may not know what computer you'll find.</p>
-          <div id="platforms" class="platform-grid"></div>
-          <p class="note">Phones and tablets don't need this. Install the free Kiwix app, then open the files in the drive's <b>zim</b> folder.</p>
-        </section>
-      </div>
-      <div class="col-stack">
-        <section class="card part">
-          <header><span class="part-num">3</span><h3>Build the drive</h3></header>
-          <p class="muted small">Makes the home page that links to everything, and adds the START files you double-click to open the library. Build again whenever you add something new.</p>
-          <div id="build-box" class="status-box"></div>
-          <p class="warn-text small" id="build-warn" hidden></p>
-          <button class="btn primary big" id="build" type="button">Build drive</button>
-        </section>
-        <section class="card part">
-          <header><span class="part-num">4</span><h3>Test it on this computer</h3></header>
-          <p class="muted small">Opens the library from the drive, the same way it will work with no internet.</p>
-          <div id="test-area"></div>
-        </section>
-      </div>
-    </div>
-    <section class="howto">
+    <section class="card howto">
       <h2>Using the drive with no internet</h2>
       <div class="howto-grid">
-        <div><b>1 · Unplug safely</b><p>Stop the reader, then eject the drive before pulling it out.</p></div>
+        <div><b>1 · Unplug safely</b><p>Use the eject button to eject the drive before pulling it out.</p></div>
         <div><b>2 · Plug into any computer</b><p>Mac, Windows or Linux. No internet or install needed.</p></div>
-        <div><b>3 · Double-click START</b><p>Open the <span class="lib-folder">OfflineLibrary</span> folder and pick yours:</p>
+        <div><b>3 · START the portable database</b><p>Open the <span class="lib-folder">OfflineCommuneData</span> folder and pick yours:</p>
           <p class="codes"><code>START-Mac.command</code> <code>START-Windows.bat</code> <code>START-Linux.sh</code></p></div>
         <div><b>4 · Read in the browser</b><p>The home page opens with a link for every topic and library on the drive.</p></div>
       </div>
@@ -409,30 +406,22 @@
   </section>
 </main>
 
-<!-- Queue box: bottom right of the Database page while something is in the queue (app.js renderQDock). The same list as
-     the Queue pop-up in the top bar, plus saving it as a package and downloading it. -->
-<aside class="q-dock" id="q-dock" aria-labelledby="q-dock-title" hidden>
+<!-- Queue box: bottom right of the landing page (always) and and of the Database page (while something is
+     in the queue) (app.js renderQDock). The same list as the Queue pop-up in the top bar, plus saving it as a package and
+     downloading it. Its count sits in a circle that pops when something is added. -->
+<aside class="q-dock on-green q-green" id="q-dock" aria-labelledby="q-dock-title" hidden>
   <div class="q-dock-head" id="q-dock-head" title="Show or hide your queue">
+    <span class="q-dock-count" id="q-dock-count" aria-hidden="true">0</span>
     <div class="grow"><h2 id="q-dock-title">Your queue</h2><small id="q-dock-sum"></small></div>
+    <button type="button" class="btn small q-pkg-add q-head-pkg" id="q-dock-save" data-act="save-pkg" aria-label="Save the queue as a package" title="Save the queue as a package">+ <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5M12 13v8M7.5 5.5l9 5"/></svg></button>
     <button type="button" class="icon-btn sm" id="q-dock-min" aria-controls="q-dock-body"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
   </div>
   <div class="q-dock-body" id="q-dock-body">
     <div class="q-dock-list stack" id="q-dock-list"></div>
-    <p class="small muted">Your queue is a package too: download it now, or save it for later with the + box button. Keep packages small, one subject or project each, so they're easy to put on a drive and carry to your other devices.</p>
     <div class="q-dock-foot" id="q-dock-foot"></div>
   </div>
 </aside>
 
-<footer class="bar" id="bar">
-  <div class="bar-inner">
-    <div class="grow"><b id="bar-title"></b><small id="bar-sub"></small></div>
-    <div class="bar-meter" id="bar-meter" hidden>
-      <div class="meter"><span class="used"></span><span class="pick"></span></div>
-      <small>Darker: already used · Lighter: picked</small>
-    </div>
-    <div class="row-actions" id="bar-actions"></div>
-  </div>
-</footer>
 
 <!-- Preview pop-up -->
 <dialog id="preview" class="modal pv-modal" aria-label="Preview">
@@ -502,6 +491,12 @@
 </dialog>
 
 <!-- Downloads -->
+<dialog id="field-filter" class="popup" aria-label="Filter finds">
+  <div class="pop-head"><div class="grow"><h2>Filter</h2><p class="muted small">Show one kind of find</p></div>
+    <button class="icon-btn sm" data-close type="button" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="pop-body"><div class="chips field-cats" id="field-cats" role="group" aria-label="Kind of find"></div></div>
+</dialog>
+
 <dialog id="downloads" class="popup" aria-label="Downloads">
   <div class="pop-head"><h2>Downloads</h2><button class="icon-btn sm" data-close type="button" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
   <div class="pop-body"><div id="all-jobs" class="job-list"></div></div>
@@ -539,18 +534,40 @@
       <p class="muted small" id="save-pkg-summary"></p>
       <label>Name<input name="name" required data-need="Name the package, like Family first-aid kit." maxlength="80" placeholder="Family first-aid kit" autocomplete="off"></label>
       <label>Description <span class="muted">(optional)</span><textarea name="description" rows="3" maxlength="500" placeholder="What it's for, or who it's for"></textarea></label>
-      <label class="check-row fav-check"><input type="checkbox" name="favorite"><span class="grow"><b>★ Add to favorites</b><small class="muted">Shows it in Favorites on the home page.</small></span></label>
     </div>
     <div class="drawer-foot"><span class="grow"></span><button class="btn" data-close type="button">Cancel</button><button class="btn primary" type="submit">Create package</button></div>
   </form>
 </dialog>
 
 <!-- Queue -->
-<dialog id="queue" class="popup" aria-label="Download Queue">
+<dialog id="queue" class="popup q-green" aria-label="Download Queue">
   <div class="pop-head"><div class="grow"><h2>Download Queue</h2><p class="muted small" id="queue-summary"></p></div>
     <button class="icon-btn sm" data-close type="button" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
-  <div class="pop-body"><div id="queue-list" class="stack"></div></div>
-  <div class="pop-foot" id="queue-foot"></div>
+  <div class="pop-body"><div id="queue-list" class="stack"></div>
+  <div class="pop-foot q-dock-foot" id="queue-foot"></div>
+</dialog>
+
+<!-- A find's details, opened by clicking it on Garden identification: the whole find, in the light colorway (app.js openFindInfo) -->
+<dialog id="find-info" class="modal find-info" aria-label="Find details">
+  <button class="icon-btn find-info-close" data-close type="button" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  <div class="modal-body find-info-body" id="find-info-body"></div>
+</dialog>
+
+<!-- A library's details, opened by clicking it on the Database: everything about it, and your own notes (app.js openLibInfo) -->
+<dialog id="lib-info" class="modal narrow lib-info" aria-labelledby="lib-info-title">
+  <div class="drawer-head">
+    <div class="grow"><div class="eyebrow" id="lib-info-kicker">Resource</div><h2 id="lib-info-title"></h2></div>
+    <button class="icon-btn" data-close type="button" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
+  <div class="modal-body">
+  <div class="lib-info-content" id="lib-info-body"></div>
+  <form class="lib-notes" id="lib-notes-form" novalidate>
+    <label><span>Your notes <span class="muted small">(only on this computer)</span></span>
+      <textarea name="note" rows="4" maxlength="2000" placeholder="like: the first aid section is the useful part; get the full version next time"></textarea>
+      <small class="muted lib-note-count" id="lib-note-count"></small></label>
+  </form>
+  </div>
+  <div class="drawer-foot" id="lib-info-foot"></div>
 </dialog>
 
 <!-- Edit a topic -->

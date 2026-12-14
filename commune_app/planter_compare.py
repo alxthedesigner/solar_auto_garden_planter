@@ -30,6 +30,12 @@ TASKS = ("watering", "refilling", "weeding", "checking", "harvesting", "planting
 # What you spotted in a zone (by hand, or added from Garden identification). "helpful" visitors (bees, ladybugs) aren't
 # problems: they're counted on their own, and more of them is better.
 SIGHTING_KINDS = ("pest", "animal", "disease", "algae", "weed", "helpful")
+# A problem seen in a zone (anything but a helpful visitor) can be marked resolved: it went away on its own, you fixed it
+# (and what you did, up to REMEDY_WORDS words), or it was never solved and ended in a loss. That tells the planter the
+# problem is over, and shows over time whether what you do is working.
+RESOLVE_HOW = ("own", "fixed", "loss")
+RESOLVE_LABELS = {"own": "went away on its own", "fixed": "fixed", "loss": "never solved, ended in a loss"}
+REMEDY_WORDS = 200
 SIGHTING_ROWS = {"pestSightings": ("pest", "animal"), "diseaseSightings": ("disease",), "algaeSightings": ("algae",),
                  "weedSightings": ("weed",), "helpfulSightings": ("helpful",)}
 COST_KINDS = ("hardware", "supplies", "replacement")   # bought once · seeds, soil, fertilizer, water bills · parts replaced every few years
@@ -111,7 +117,7 @@ CAT_ROWS = {
     "conditions": ["moistureInRange", "soilTempSafe", "phInRange", "heatDays", "freezeDays", "rainShare",
                    "pestSightings", "diseaseSightings", "algaeSightings",
                    "moistureSwing", "dryDays", "wetDays", "soilTempF", "ecInRange", "waterClean", "weedSightings", "helpfulSightings",
-                   "coldestF", "hottestF"],
+                   "fixedShare", "lostShare", "coldestF", "hottestF"],
     "cost": ["costPerLb", "tco", "payback", "waterBillSaved", "upfront", "bulkCost", "runningYear", "storePerLb", "laborValue"],
     "household": ["skippedMeals", "storeTrips", "daysNoProduce", "foodSpend", "gardenMeals", "worried"],
 }
@@ -126,7 +132,8 @@ SHORT = {"survival": "Plants that lived", "yieldSqFt": "Food per sq ft", "season
          "daysNoProduce": "Days with no fresh produce", "foodSpend": "Food spending a month", "gardenMeals": "Meals made with garden food",
          "worried": "Families worried food would run out", "pestSightings": "Pests and animals spotted",
          "diseaseSightings": "Mold or disease spotted", "algaeSightings": "Algae spotted", "weedSightings": "Weeds spotted",
-         "helpfulSightings": "Helpful visitors spotted"}
+         "helpfulSightings": "Helpful visitors spotted", "fixedShare": "Problems you fixed",
+         "lostShare": "Problems that ended in a loss"}
 DEFAULT_BEDS = [
     {"bed": "auto", "name": "Auto planter", "areaSqFt": 12, "zones": [1, 2], "waterSource": "rain", "soilProbe": True},
     {"bed": "manual", "name": "Normal garden", "areaSqFt": 12, "zones": [], "waterSource": "city", "soilProbe": False},
@@ -503,7 +510,46 @@ def _clean_sighting(r, old=None, plantings=()):
             "count": _int(r.get("count"), 1, 100000) or 1,
             "planting": pid,
             "find": find if find["upload"] and find["entry"] else None,
-            "notes": _txt(r.get("notes"), 500)}
+            "notes": _txt(r.get("notes"), 500),
+            "resolved": _clean_resolved(r.get("resolved")) if kind != "helpful" else None}
+
+
+def _clean_resolved(v):
+    """How a problem in a zone ended: {date, how, remedy}, or None while it's still going on."""
+    if not isinstance(v, dict) or v.get("how") not in RESOLVE_HOW:
+        return None
+    return {"date": _date(v.get("date")) or datetime.date.today().isoformat(), "how": v["how"],
+            "remedy": _txt(v.get("remedy"), 4000) if v["how"] == "fixed" else ""}
+
+
+def resolve(pdir, find, how, remedy="", date=None, ids=None):
+    """Marks open problems resolved: every one a Garden identification find was added to a zone for, or (ids) the ones
+    listed, like a pest logged by hand on the Planter page. Returns how many."""
+    f = find if isinstance(find, dict) else {}
+    up, en = _txt(f.get("upload"), 80), _txt(f.get("entry"), 80)
+    ids = {_txt(i, 20) for i in ids} if isinstance(ids, list) else None
+    if how not in RESOLVE_HOW:
+        raise ValueError("Pick what happened to it")
+    remedy = str(remedy or "").strip() if isinstance(remedy, str) else ""
+    if how == "fixed":
+        if not remedy:
+            raise ValueError("Say what you did to fix it, like: sprayed neem oil every 3 days")
+        words = len(remedy.split())
+        if words > REMEDY_WORDS:
+            raise ValueError(f"Keep what you did to {REMEDY_WORDS} words or fewer (it's {words} now)")
+    d = _date(date) if date else datetime.date.today().isoformat()
+    if not d:
+        raise ValueError("Pick the day it was resolved")
+    data = load(pdir)
+    mine = (lambda x: x["id"] in ids) if ids else \
+        (lambda x: (x.get("find") or {}).get("upload") == up and (x.get("find") or {}).get("entry") == en)
+    open_ = [x for x in data["sightings"] if mine(x) and x.get("kind") != "helpful" and not x.get("resolved")]
+    if not open_:
+        raise ValueError("Nothing is open here: it was already resolved, or isn't in a zone")
+    for x in open_:
+        x["resolved"] = {"date": d, "how": how, "remedy": remedy if how == "fixed" else ""}
+    save(pdir, data)
+    return len(open_)
 
 
 def _clean_cost(r, old=None):
@@ -1121,10 +1167,14 @@ def bed_numbers(data, bed, readings, events, start, end, days, today, hot_days=N
     for rid, kinds in SIGHTING_ROWS.items():  # blank until anything has been logged: then none seen is a real 0
         out[rid] = sum(1 for x in seen if x["kind"] in kinds) if data["sightings"] else None
     out["sightings"] = len(seen)
+    # problems that ended in this period: how many you fixed, and how many ended in a loss (blank until one has ended)
+    ended = [x for x in data["sightings"] if x["bed"] == b and x.get("resolved") and inp(x["resolved"]["date"])]
+    out["fixedShare"] = _pct(sum(x["resolved"]["how"] == "fixed" for x in ended), len(ended))
+    out["lostShare"] = _pct(sum(x["resolved"]["how"] == "loss" for x in ended), len(ended))
     cleaned = [c["date"] for c in wc if c["cleaned"]]
     out["lastCleaned"] = max(cleaned) if cleaned else None
 
-    # water: the planter's waterings of this bed's zones (from its rain drum), plus hand watering
+    # water: the planter's waterings of this bed's zones (from its water drum), plus hand watering
     auto_gal = sum(e.get("ml") or 0 for e in events if e["type"] == "watered" and e.get("zone") in bed["zones"]) / ML_PER_GAL
     logs = [w for w in data["water"] if w["bed"] == b and inp(w["date"])]
     gal = auto_gal + sum(w["gal"] for w in logs)
@@ -1338,7 +1388,12 @@ def metrics(data, journal, today=None, span=None):
     row("quality", "weedSightings", "Times weeds were spotted", "times", "lower", "logged", *both("weedSightings"), "Log a pest or visitor")
     row("quality", "helpfulSightings", "Times helpful visitors (bees, ladybugs, worms…) were spotted", "times", "higher", "logged",
         *both("helpfulSightings"), "Log a pest or visitor")
-    row("quality", "drumDays", "Days water sits in the drum before it's used", "days", "lower", "calculated", A["drumDays"], None,
+    row("quality", "fixedShare", "Problems in the zones (pests, mold, weeds…) that ended because you fixed them", "%", "higher",
+        "logged", *both("fixedShare"), "Press Resolved? on a find in Garden identification",
+        note="Of the problems marked resolved: the rest went away on their own or ended in a loss")
+    row("quality", "lostShare", "Problems in the zones that were never solved and ended in a loss", "%", "lower", "logged",
+        *both("lostShare"), "Press Resolved? on a find in Garden identification")
+    row("quality", "drumDays", "Days water sits in the water drum before it's used", "days", "lower", "calculated", A["drumDays"], None,
         "Planter waterings", note="Less time sitting means less chance of algae and mosquitoes")
     # 3. Self-sufficiency
     row("self", "waterGal", "Water used", "gal", "lower", "sensor", *both("waterGal"), "Planter waterings or hand watering logs")
@@ -1432,12 +1487,12 @@ def results(rows):
     return out
 
 
-PLANTER_EVENTS = {"watered": "Watered", "skipped": "Skipped a watering", "tank-low": "Drum low", "low-battery": "Battery low",
+PLANTER_EVENTS = {"watered": "Watered", "skipped": "Skipped a watering", "tank-low": "Water drum low", "low-battery": "Battery low",
                   "slow-flow": "Water flowing slowly", "pumped": "Refilled the header tank", "pump-timeout": "Pump stopped: header didn't fill",
                   "valve-closed-on-boot": "Closed valves after a restart", "error": "Problem", "vent": "Vent", "other": "Note"}
 CHANGE_KINDS = {"planting": "New planting", "stage": "Growth", "loss": "Plant loss", "harvest": "Harvest", "water": "Watering",
                 "labor": "Work", "check": "Soil & water check", "cost": "Cost", "household": "Family check-in", "planter": "Planter",
-                "sighting": "Pest or visitor"}
+                "sighting": "Pest or visitor", "resolved": "Problem resolved"}
 SIGHTING_LABELS = {"pest": "pest", "animal": "animal", "disease": "mold or disease", "algae": "algae", "weed": "weed",
                    "helpful": "helpful visitor"}
 
@@ -1486,6 +1541,11 @@ def changelog(data, journal=None, zone_names=None, events=300):
         add("sighting", x["date"], f"{x['name']} · {SIGHTING_LABELS[x['kind']]}" + (f" · {x['count']} seen" if x["count"] > 1 else "")
             + (f" · on {crop}" if crop else ""), f"Zone {z} · {zn.get(z, 'Zone ' + str(z))} · " + bed.get(x["bed"], x["bed"]),
             rid=x["id"], record="sighting", zone=z, bed=x["bed"], pid=x.get("planting") or None)
+        r = x.get("resolved")
+        if r:
+            add("resolved", r["date"], f"{x['name']} · {RESOLVE_LABELS[r['how']]}" + (f": {r['remedy']}" if r.get("remedy") else ""),
+                f"Zone {z} · {zn.get(z, 'Zone ' + str(z))} · " + bed.get(x["bed"], x["bed"]), zone=z, bed=x["bed"],
+                pid=x.get("planting") or None)
     for c in data["costs"]:
         add("cost", c["date"], f"{c['item']} · ${c['amount']:.2f} · {c['kind']}", bed.get(c["bed"]), rid=c["id"], record="cost", bed=c["bed"])
     for h in data["households"]:
@@ -1626,7 +1686,7 @@ def view(pdir, journal, layout=None, settings=None, today=None, span=None, email
     return {**data, "metrics": metrics(data, journal, today, span), "zones": zones, "today": today.isoformat(),
             "changelog": changelog(data, journal, zone_names), "span": clean_span(span) or "settings", "emailReady": bool(email_ready),
             "crops": {k: {**v, "price": crop_info(k, data["settings"])["price"]} for k, v in CROPS.items()},
-            "stages": STAGES, "flow": FLOW, "lossCauses": LOSS_CAUSES, "sightingKinds": SIGHTING_KINDS, "tasks": TASKS, "costKinds": COST_KINDS,
+            "stages": STAGES, "flow": FLOW, "lossCauses": LOSS_CAUSES, "sightingKinds": SIGHTING_KINDS, "remedyWords": REMEDY_WORDS, "tasks": TASKS, "costKinds": COST_KINDS,
             "waterSources": WATER_SOURCES, "groups": GROUPS, "grantList": GRANTS}
 
 
@@ -1659,6 +1719,8 @@ def act(pdir, b):
         return delete_email(pdir, _txt(b.get("id"), 20))
     if a == "next-stage":
         return next_stage(pdir, _txt(b.get("id"), 20), b.get("date"))
+    if a == "resolve":
+        return resolve(pdir, b.get("find"), b.get("how"), b.get("remedy"), b.get("date"), b.get("ids"))
     if a == "loss":
         return add_loss(pdir, _txt(b.get("id"), 20), b.get("count"), b.get("cause"), b.get("date"))
     if a == "settings":

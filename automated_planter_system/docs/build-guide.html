@@ -514,7 +514,7 @@ ul.plain { margin: 0; padding-left: 20px; display: flex; flex-direction: column;
   <div class="paths">
     <div><b>Firmware</b><code>automated_planter_system/firmware/</code><span>PlatformIO project: sensors, valves, deep sleep, SD card, clock, phone page, reports. The watering rules are in <code>src/planter_logic.h</code>, tested by <code>test/host/run.sh</code>.</span></div>
     <div><b>Bridge</b><code>automated_planter_system/commune_link/</code><span>The Raspberry Pi mailbox between the planter and Commune. Python, nothing to install.</span></div>
-    <div><b>Commune</b><code>commune_offline_community_suite/planter.py</code><span>Imports readings, keeps settings, runs the Planter page</span></div>
+    <div><b>Commune</b><code>commune_app (separate)</code><span>Optional. Imports readings, keeps settings, runs the Planter page. The planter waters without it</span></div>
     <div><b>Format</b><code>docs/integrations/planter.md</code><span>The files any planter can write to join Commune</span></div>
   </div>
 </section>

@@ -5,7 +5,7 @@
 # and a failure Claude can't fix doesn't block forever.
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-SUITE="$ROOT/commune_offline_community_suite"
+SUITE="$ROOT/commune_app"
 STAMP="$ROOT/.claude/hooks/.commune-tests-last-run"
 LOG="$ROOT/.claude/hooks/.commune-tests-last.log"
 

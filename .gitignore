@@ -8,13 +8,13 @@ __pycache__/
 automated_planter_system/firmware/src/planter_config.h
 
 # Commune: your own data stays on your computer
-commune_offline_community_suite/.git/
-commune_offline_community_suite/settings.json
-commune_offline_community_suite/packages.json
-commune_offline_community_suite/catalog_cache.json
-commune_offline_community_suite/zimit-main/
-commune_offline_community_suite/field-id/
-commune_offline_community_suite/planter/
+commune_app/.git-old-standalone/
+commune_app/settings.json
+commune_app/packages.json
+commune_app/catalog_cache.json
+commune_app/zimit-main/
+commune_app/field-id/
+commune_app/planter/
 .claude/hooks/.commune-tests-last-run
 .claude/hooks/.commune-tests-last.log
 

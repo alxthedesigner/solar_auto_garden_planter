@@ -35,6 +35,11 @@ def start(tmp, seed=None):
     offgrid.settings.update({"drive": "", "flavours": {}, "scanAlways": False, "autoConnect": False, "topicEdits": {},
                              "userTopics": {"cats": [], "topics": []}, "folders": {}, "favorites": None})
     offgrid.docker_ok = lambda: False
+
+    def no_internet(*_a, **_k):  # the source websites' pictures of finds aren't fetched in tests
+        raise OSError("tests don't use the internet")
+    if not os.environ.get("COMMUNE_TEST_INTERNET"):
+        offgrid._fetch = no_internet
     pdir = os.path.join(tmp, "planter")
     offgrid.planter_dir = lambda *parts: os.path.join(pdir, *parts)
     # The planter's SD card: "plugged in" while the folder tmp/sdcard exists, so tests can plug it in and out.

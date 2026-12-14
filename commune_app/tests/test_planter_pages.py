@@ -2,7 +2,7 @@
 pace, stages, watering presets, the new measures and Results, time spans, the changelog, plant journeys, the report
 file and email reports.
 
-Run from commune_offline_community_suite/:  python3 -m unittest discover -s tests -v
+Run from commune_app/:  python3 -m unittest discover -s tests -v
 """
 
 import datetime

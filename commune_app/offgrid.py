@@ -4,7 +4,7 @@
 Run:  .venv/bin/python offgrid.py   then open http://localhost:8642
 
 Drive layout written by this tool:
-    <drive>/OfflineLibrary/   (or the name of the package you downloaded)
+    <drive>/OfflineCommuneData/   (or the name of the package you downloaded)
         zim/                    downloaded, crawled and generated .zim files
         kiwix-tools/<platform>/ kiwix-serve binaries for each OS you install
         library.xml             Kiwix library index of zim/
@@ -74,6 +74,9 @@ def load_json(path, default):
         return default
 
 
+NOTE_MAX = 2000  # characters of your own notes on one library
+
+
 def save_json(path, data):
     tmp = path + ".tmp"
     with open(tmp, "w") as f:
@@ -114,8 +117,8 @@ session = {"connected": False}
 
 # ------------------------------------------------------------------ paths
 
-DEFAULT_FOLDER = "OfflineLibrary"
-LEGACY_FOLDERS = ("OfflineLibrary", "OffGridLibrary")
+DEFAULT_FOLDER = "OfflineCommuneData"
+LEGACY_FOLDERS = ("OfflineCommuneData", "OfflineLibrary", "OffGridLibrary")  # older drives keep their folder
 MARKER = ".commune-library"  # dropped in every library folder Commune creates, so it can find it again
 OLD_MARKERS = (".offie-library",)  # from when the app was called Offie
 
@@ -135,7 +138,7 @@ def find_library(p):
 
 
 def folder_name(name):
-    """A safe folder name from a package name (falls back to OfflineLibrary)."""
+    """A safe folder name from a package name (falls back to OfflineCommuneData)."""
     n = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "", name or "").strip(" .")[:60]
     return n or DEFAULT_FOLDER
 
@@ -149,7 +152,7 @@ def adopt_library(p):
 
 
 def name_library(package):
-    """Before the first download to an empty drive, name the library folder after the package (or OfflineLibrary)."""
+    """Before the first download to an empty drive, name the library folder after the package (or OfflineCommuneData)."""
     p = settings.get("drive")
     if not p or find_library(p) or os.path.isdir(root()):
         return
@@ -940,6 +943,13 @@ def write_device_file():
 _field_cache = {"key": None, "summary": None}
 
 
+def is_pest(e):
+    """An animal or bug the device says is a pest to plants. Same rule as gardenGroup in web/app.js."""
+    v = (e.get("details") or {}).get("pestToPlants")
+    v = "Yes" if v is True else ", ".join(map(str, v)) if isinstance(v, list) else str(v or "")
+    return e.get("category") == "animal" and bool(re.match(r"(yes|true)\b", v, re.I))
+
+
 def field_summary():
     """Counts for the home page and the header, re-read only when the journal changes."""
     p = field_dir("journal.json")
@@ -956,6 +966,7 @@ def field_summary():
             "rev": f"{p}:{mtime}", "onDrive": bool(root()), "uploads": len(j["uploads"]), "errors": len(j["errors"]),
             "identified": sum(e["status"] == "identified" for e in finds),
             "needs": sum(e["status"] != "identified" for e in finds),
+            "pests": sum(is_pest(e) for e in finds),
             "last": j["uploads"][-1]["received"] if j["uploads"] else None})
     return {**_field_cache["summary"], "inbox": waiting}
 
@@ -976,6 +987,91 @@ def with_source_urls(j):
         if c and not c.get("url"):  # identified before citations had their own website field
             c["url"] = _url(c.get("detail")) or _url(c.get("title"))
     return j
+
+
+# ---- a picture of the find from the website its information came from (Wikipedia, Wikispecies…), kept with the find
+WEB_IMG_RETRY = 24 * 3600  # a page with no picture (or no connection) is asked again after a day
+web_img_lock = threading.Lock()
+WEB_IMG_SKIP = re.compile(r"(icon|logo|symbol|flag|button|sprite|banner|avatar|placeholder|platform|githubassets|opengraph|og[-_]image|social|share|default|\.svg)", re.I)  # the site's, not the find's
+
+
+def _page_image(html, base):
+    """The page's main picture: its og:image, else the first big picture in the article. "" if there isn't one."""
+    m = re.search(r'<meta[^>]+property=["\']og:image["\'][^>]+content=["\']([^"\']+)', html, re.I) \
+        or re.search(r'<meta[^>]+content=["\']([^"\']+)["\'][^>]+property=["\']og:image["\']', html, re.I)
+    if urllib.parse.urlparse(base).path.strip("/") == "":
+        return ""  # a site's home page: its picture is the site's, not the find's
+    if m and not WEB_IMG_SKIP.search(m.group(1)):
+        return urllib.parse.urljoin(base, m.group(1).replace("&amp;", "&"))
+    for tag in re.findall(r"<img\b[^>]*>", html, re.I):
+        src = re.search(r'\bsrc=["\']([^"\']+)', tag, re.I)
+        w = re.search(r'\bwidth=["\']?(\d+)', tag, re.I)
+        if not src or WEB_IMG_SKIP.search(src.group(1)):
+            continue
+        if w and int(w.group(1)) < 100:
+            continue
+        return urllib.parse.urljoin(base, src.group(1).replace("&amp;", "&"))
+    return ""
+
+
+def _fetch(url, limit):
+    with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=10) as r:
+        return r.read(limit + 1), (r.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+
+
+def find_web_image(uid, eid):
+    """(path, content type) of the source website's picture of this find, fetched once and kept beside its photo;
+    None when its pages have no picture or can't be reached. Tries the library on this drive first, then the web."""
+    uid = _slug(uid)
+    cache_p = field_dir("media", uid, "web-images.json")
+    cache = load_json(cache_p, {})
+    hit = cache.get(eid)
+    if hit and hit.get("file") and os.path.isfile(field_dir("media", uid, hit["file"])):
+        return field_dir("media", uid, hit["file"]), hit["type"]
+    if hit and not hit.get("file") and time.time() - hit.get("tried", 0) < WEB_IMG_RETRY:
+        return None
+    with lock:
+        j = with_source_urls(field_journal())
+    try:
+        e = find_entry(j, uid, eid)
+    except ValueError:
+        return None
+    srcs = [s for s in (e.get("sources") or []) + (e.get("quotes") or []) if s.get("kind") != "knowledge"]
+    pages = []
+    have = on_drive() if root() and serve["proc"] and serve["proc"].poll() is None else {}
+    for s in srcs:  # this drive's copy of the page first: it works with no internet
+        f = have.get(s.get("library") or "")
+        if f and s.get("path"):
+            pages.append(f"http://localhost:{KIWIX_PORT}/content/{urllib.parse.quote(f[:-4])}/{urllib.parse.quote(s['path'])}")
+    pages += [s["url"] for s in srcs if s.get("url")] + [(e.get("citation") or {}).get("url") or ""]
+    found = None
+    for page in [p for p in dict.fromkeys(pages) if p.startswith("http")]:
+        try:
+            html, kind = _fetch(page, 3 * 1024 ** 2)
+            img = _page_image(html.decode("utf-8", "replace"), page) if "html" in kind else ""
+            if not img:
+                continue
+            blob, kind = _fetch(img, FIELD_MAX_MEDIA)
+            ext = {v: k for k, v in FIELD_MEDIA.items() if v.startswith("image/")}.get(kind)
+            if ext and len(blob) <= FIELD_MAX_MEDIA:
+                found = (blob, kind, ext, page)
+                break
+        except Exception:  # no connection, page gone, not a picture…
+            continue
+    with web_img_lock:
+        cache = load_json(cache_p, {})
+        if found:
+            blob, kind, ext, page = found
+            name = f"{_slug(eid)}-web{'.jpg' if ext == '.jpeg' else ext}"
+            os.makedirs(field_dir("media", uid), exist_ok=True)
+            with open(field_dir("media", uid, name), "wb") as out:
+                out.write(blob)
+            cache[eid] = {"file": name, "type": kind, "page": page}
+        else:
+            cache[eid] = {"tried": time.time()}
+        os.makedirs(field_dir("media", uid), exist_ok=True)
+        save_json(cache_p, cache)
+    return (field_dir("media", uid, cache[eid]["file"]), cache[eid]["type"]) if found else None
 
 
 def find_entry(j, uid, eid):
@@ -1301,7 +1397,7 @@ def queue_build():
             os.chmod(p, 0o755)
         plats = [TOOL_PLATFORMS[p] for p in TOOL_PLATFORMS if os.path.isdir(os.path.join(root(), "kiwix-tools", p))]
         with open(os.path.join(root(), "README-FIRST.txt"), "w") as out:
-            out.write(README.format(plats=", ".join(plats) or "none yet (add them in step 3 of the builder)", port=KIWIX_PORT))
+            out.write(README.format(plats=", ".join(plats) or "none yet (add them in part 2 of Build & test your drive)", port=KIWIX_PORT))
         job["message"] = f"Indexed {len(files)} ZIM files ({how}); launchers written"
 
     return new_job("build", "Build drive index & launchers", run)
@@ -1512,6 +1608,7 @@ def state():
         "permissions": {"scanAlways": bool(settings.get("scanAlways")), "autoConnect": bool(settings.get("autoConnect"))},
         "packages": packages,
         "favorites": settings.get("favorites"),
+        "notes": settings.get("notes") or {},
         "categories": catalog_view()["categories"],
         "suggestions": CATALOG["crawl_suggestions"],
         "libraries": libs,
@@ -1595,6 +1692,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(404, {"error": "not found"})
             with open(p, "rb") as f:
                 return self.send(200, f.read(), FIELD_MEDIA[ext])
+        if path == "/api/field/web-image":
+            # The source website's picture of a find (see find_web_image).
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            got = find_web_image((q.get("upload") or [""])[0], (q.get("entry") or [""])[0][:80])
+            if not got:
+                return self.send(404, {"error": "no picture"})
+            with open(got[0], "rb") as f:
+                return self.send(200, f.read(), got[1])
         if path == "/api/file":
             # Opens a file you added to a topic, straight from the drive.
             q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
@@ -1667,7 +1772,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send(400, {"error": str(ex)})
 
     def route(self, path, b):
-        needs_drive = not (path in ("/api/settings", "/api/resolve", "/api/flavour", "/api/connect", "/api/permissions", "/api/favorite", "/api/topic", "/api/topic/new")
+        needs_drive = not (path in ("/api/settings", "/api/resolve", "/api/flavour", "/api/connect", "/api/permissions", "/api/favorite", "/api/note", "/api/topic", "/api/topic/new")
                            or path.startswith("/api/packages/") or path.startswith("/api/field/") or path.startswith("/api/planter/"))
         if needs_drive and not root():
             raise ValueError("Choose a drive first")
@@ -1697,6 +1802,22 @@ class Handler(BaseHTTPRequestHandler):
                 for k in ("scanAlways", "autoConnect"):
                     if k in b:
                         settings[k] = bool(b[k])
+                save_json(SETTINGS_FILE, settings)
+        elif path == "/api/note":
+            # Your own notes on a library, shown in its details pop-up on the Database. Kept on this computer.
+            name = str(b.get("name") or "")[:120]
+            if name not in CATALOG["libraries"]:
+                raise ValueError("That library isn't in the catalog")
+            text = b.get("text") if isinstance(b.get("text"), str) else ""
+            if len(text) > NOTE_MAX:
+                raise ValueError(f"Keep the notes to {NOTE_MAX} characters or fewer (they're {len(text)} now)")
+            with lock:
+                notes = dict(settings.get("notes") or {})
+                if text.strip():
+                    notes[name] = text.strip()
+                else:
+                    notes.pop(name, None)
+                settings["notes"] = notes
                 save_json(SETTINGS_FILE, settings)
         elif path == "/api/favorite":
             pid = str(b.get("id") or "")[:40]

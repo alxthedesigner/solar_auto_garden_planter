@@ -1,6 +1,6 @@
 #!/bin/bash
 # Runs every Commune test: the Planter page's calculations, its API, and the page itself in a headless browser.
-#   tests/run_tests.sh            (from commune_offline_community_suite/, or anywhere)
+#   tests/run_tests.sh            (from commune_app/, or anywhere)
 # Needs python3, and for the browser tests Node 22+ and Google Chrome (CHROME=/path/to/chrome to use another).
 set -e
 cd "$(dirname "$0")/.."

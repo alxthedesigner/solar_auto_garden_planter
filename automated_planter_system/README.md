@@ -14,7 +14,8 @@ automated_planter_system/
     src/config_example.h    copy to planter_config.h: Wi-Fi, pins, zones, tanks, calibration
     test/host/run.sh        tests the rules on a computer, no ESP32 needed
   commune_link/    the bridge: a mailbox between the planter and Commune (Python, standard library)
-  docs/            build guide
+  docs/            build guide (drawings, parts, pins, build order) and the format Commune reads (commune-format.md)
+  parts/           the parts spreadsheets (kept on your computer, not in git)
 ```
 
 ## How it reaches Commune
@@ -34,7 +35,7 @@ Planter (ESP32) ───────┼── SD card: carry it to the Commune 
 | SD card | no power or network anywhere | Every reading is logged to the card. In Commune: **Import readings** and **Write settings to card**. |
 | Phone page | Wi-Fi is down | The planter's own hotspot and settings page. It also sets the clock from the phone. |
 
-A change made on the phone page or the SD card stays until someone changes the settings in Commune, and Commune shows it with a choice to keep it. The format is in [docs/integrations/planter.md](../commune_offline_community_suite/docs/integrations/planter.md).
+A change made on the phone page or the SD card stays until someone changes the settings in Commune, and Commune shows it with a choice to keep it. The format is in [docs/commune-format.md](docs/commune-format.md).
 
 ## Firmware
 

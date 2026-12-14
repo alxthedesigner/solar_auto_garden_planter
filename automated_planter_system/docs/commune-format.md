@@ -1,5 +1,7 @@
 # Automated planter ↔ Commune
 
+> The same file is in the Commune app at `docs/integrations/planter.md`. Change both together.
+
 The automated planter waters its zones (up to 8) by gravity from raised rain tanks (up to 4) (or, with the pump add-on, from a header tank refilled from a barrel). It runs on solar power and measures soil moisture, temperature, battery, solar and tank level. Commune keeps every reading and watering event, shows them on the **Planter** page, and sends back the settings you choose there.
 
 Planter data is kept **on the computer running Commune**, in `planter/` next to the app. It isn't kept on the Commune drive, which goes out into the field with the field identifier.
@@ -55,7 +57,7 @@ What the bridge collects, and what can be dropped in `inbox/`:
 
 **Events:** `time` and `type` are required. The types are `watered` (`zone`, `ml`, `seconds`; a `reason` when watered by hand), `skipped` (`zone`, `reason`), `tank-low` (`tank`), `low-battery`, `slow-flow`, `valve-closed-on-boot`, `pumped`, `pump-timeout`, `vent`, `error` and `other`.
 
-**Low drum:** each drum's float sits a few cm above its outlet. When it drops, the planter counts down the water under it (`TANK_RESERVE_ML`) and reports `waterings` for that tank: whole waterings left, one being every zone on that drum getting its ml once. The home page and the Planter page warn when a drum is down to `warnAtWaterings` left (a setting, **1** by default: *Warn me when a drum has this many waterings left*), and again if it runs empty (its zones wait for water). Each warning gives the next watering check and says to switch the feed line to the overflow drum (or a drum that still has water) or fill it by hand. **Notify me on this computer** adds a desktop notification for each, while Commune is open in a browser on this computer. The planter reports straight away when this changes, and its phone page shows the same message. Readings without `waterings` (older firmware) are shown as empty.
+**Low drum:** each drum's float sits a few cm above its outlet. When it drops, the planter counts down the water under it (`TANK_RESERVE_ML`) and reports `waterings` for that tank: whole waterings left, one being every zone on that drum getting its ml once. The home page and the Planter page warn when a drum is down to `warnAtWaterings` left (a setting, **1** by default: *Warn me when a drum has this many waterings left*), and again if it runs empty (its zones wait for water). Each zone sets its own `warnAtWaterings`, and a drum warns at the earliest of the zones it feeds. Each warning gives the next watering check and says to switch the feed line to the overflow drum (or a drum that still has water) or fill it by hand. **Notify me on this computer** adds a desktop notification for each, while Commune is open in a browser on this computer. The planter reports straight away when this changes, and its phone page shows the same message. Readings without `waterings` (older firmware) are shown as empty.
 
 **Layout:** `settings.layout` says what the planter is built with: its zones and the tank feeding each, its tanks, and whether it has the pump add-on or a flow sensor. The Planter page shows exactly those zones and tanks (2 zones on one tank until a planter reports). The planter sends it in every report and logs it to its SD card after each power-up.
 
@@ -65,20 +67,24 @@ What the bridge collects, and what can be dropped in `inbox/`:
 
 ```json
 {
-  "communePlanterSettings": 1,
+  "communePlanterSettings": 2,
   "settingsChanged": "2026-11-21T09:12:00-08:00",
   "utcOffset": -28800,
-  "wakeMinutes": 60, "reportEveryWakes": 3, "wateringHours": [7, 19], "minBattery": 25, "warnAtWaterings": 1,
+  "wakeMinutes": 30, "reportEveryWakes": 2, "wateringHours": [7, 18, 19], "minBattery": 20, "warnAtWaterings": 2,
   "tanks": [{ "tank": 1, "name": "Rain drum" }],
   "zones": [
-    { "zone": 1, "name": "Tomatoes", "enabled": true, "mode": "moisture", "everyDays": 1, "moistureBelow": 40, "ml": 1000, "maxMlPerDay": 4000 },
-    { "zone": 2, "name": "Herbs",    "enabled": true, "mode": "schedule", "everyDays": 2, "moistureBelow": 30, "ml": 500, "maxMlPerDay": 1000 }
+    { "zone": 1, "name": "Tomatoes", "enabled": true, "mode": "moisture", "everyDays": 1, "moistureBelow": 40, "ml": 1000, "maxMlPerDay": 4000,
+      "wateringHours": [7, 19], "minBattery": 25, "warnAtWaterings": 1, "wakeMinutes": 60, "reportEveryWakes": 3 },
+    { "zone": 2, "name": "Herbs",    "enabled": true, "mode": "schedule", "everyDays": 2, "moistureBelow": 30, "ml": 500, "maxMlPerDay": 1000,
+      "wateringHours": [18], "minBattery": 20, "warnAtWaterings": 2, "wakeMinutes": 30, "reportEveryWakes": 2 }
   ],
   "growing": { "1": [{ "name": "Tomato", "scientific": "Solanum lycopersicum", "watering": "…", "find": { "upload": "…", "entry": "p-004" } }] }
 }
 ```
 
-- A zone can only be watered at one of the `wateringHours` (local time, 0–23; all 24 for hourly watering), and only when it's `enabled`, the tank feeding it isn't low, the battery is at least `minBattery` (%), and it hasn't had `maxMlPerDay` yet today. Each watering gives `ml`.
+- **Every zone has its own settings** (Commune's *Water schedule* in each zone's box). A zone can only be watered at one of its own `wateringHours` (local time, 0–23; all 24 for hourly watering), and only when it's `enabled`, the tank feeding it isn't low, the battery is at least its `minBattery` (%), and it hasn't had `maxMlPerDay` yet today. Each watering gives `ml`.
+- The planter has one board and one clock, so it takes a reading every `wakeMinutes` and reports after `reportEveryWakes` readings of the **most frequent zone**. A drum warns at the earliest `warnAtWaterings` of the zones it feeds. A tank's name is shared by every zone it feeds.
+- The top-level `wakeMinutes`, `reportEveryWakes`, `wateringHours`, `minBattery` and `warnAtWaterings` are what the board does overall, worked out from the zones (for firmware from before per-zone settings). In settings sent to the planter (from Commune, the SD card or the phone page), top-level values apply to every zone first, then each zone's own values override them. So an older planter-wide `planter.json` still works.
 - `mode` is `moisture` (water only when the zone is below `moistureBelow` %) or `schedule` (water at every watering hour, every `everyDays` days, whatever the soil says).
 - `settingsChanged` changes only when someone changes the settings in Commune (it has milliseconds, so two saves in one second still differ). The planter takes Commune's settings only when it differs from the last one it took. So a change made on the phone page or the SD card stays until someone changes the settings in Commune.
 - `utcOffset` is the Commune computer's time zone in seconds, so the planter's watering hours are local time.

@@ -10,6 +10,19 @@ let plLines = null;                       // the chart lines picked to stand out
 let plFindsRev = null;                    // Garden ID's finds as of when pl.gardenFinds was loaded
 let plEditZone = null;                    // the zone whose name and setup are being edited
 const PL_COLORS = ["#2e7a64", "#c0622a", "#6a5acd", "#b03a6b", "#2f7fb3", "#8a8a1e", "#c0563a", "#5f6b73"];
+// A zone looks the same everywhere in the app: its coloured dot, then "Zone 2 · Greens". The colour comes from the zone's
+// number and the name from the planter's settings, so every page (and the Log, Compare, Garden ID) agrees.
+const plZoneColor = n => PL_COLORS[((Number(n) || 1) - 1) % PL_COLORS.length];
+function plZoneName(n) {
+  n = Number(n);
+  return (typeof pl !== "undefined" && pl?.settings?.zones?.find(z => z.zone === n)?.name)
+    || (typeof cmp !== "undefined" && cmp?.zones?.find(z => z.zone === n)?.name)
+    || S?.planter?.zoneNames?.[String(n)] || `Zone ${n}`;
+}
+const plZoneText = n => `Zone ${n} · ${plZoneName(n)}`;
+const zoneTag = (n, after = "") => `<span class="zone-tag"><span class="pl-dot" style="background:${plZoneColor(n)}" aria-hidden="true"></span><b>${esc(plZoneText(n))}</b>${after ? ` <span class="muted">${after}</span>` : ""}</span>`;
+// Nothing connected (not in any zone): the same dot, empty and grey.
+const zoneNone = text => `<span class="zone-tag none"><span class="pl-dot pl-dot-none" aria-hidden="true"></span><span class="muted">${esc(text)}</span></span>`;
 const PL_SOIL = "#7a5a1e", PL_AIR = "#2f63a8";
 const PL_EVENT = {
   "watered": "Watered", "skipped": "Skipped", "tank-low": "Tank low", "low-battery": "Battery low", "slow-flow": "Water flowing slowly",
@@ -59,7 +72,7 @@ const plStage = t => t.pump ? "low" : t.waterings == null ? "empty" : "last";
 function plLowTankText(t, next) {
   const at = next ? `${new Date(next).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })} (in ${plIn(next)})` : "none: no watering hours are set";
   const zones = t.zones.length ? t.zones.join(", ") : "Its zones";
-  const switchTo = t.others.length ? `switch the feed line to ${t.others.join(" or ")}` : "switch the feed line to your overflow drum";
+  const switchTo = t.others.length ? `switch the feed line to ${t.others.join(" or ")}` : "switch the feed line to your overflow water drum";
   const stage = plStage(t);
   return {
     title: t.pump ? `${t.name} is low` : stage === "empty" ? `${t.name} is ${t.level === "empty" ? "empty" : "low"}`
@@ -108,14 +121,27 @@ function renderPlanterHeader(st) {
   if (st === "planter") $("#planter-btn").setAttribute("aria-current", "page"); else $("#planter-btn").removeAttribute("aria-current");
 }
 
+// The landing page's Planter card: the driest soil, the water, the battery and the last report, then what needs doing.
 function renderPlanterHome() {
   const P = S.planter;
-  const zones = (P?.zones || []).map(z => `zone ${z.zone} ${fmtN(z.moisture)}% moist`).join(" · ");
-  const tanks = P?.tanks?.length > 1 ? P.tanks.map(t => `${t.name} ${t.level}`).join(" · ") : P?.tank ? `tank ${P.tank}` : "";
-  const t = !P?.readings ? "No readings from the planter yet. Start its bridge (see automated_planter_system/README.md)."
-    : `Last report ${ago(P.last)}${zones ? " · " + zones : ""}${P.battery != null ? ` · battery ${fmtN(P.battery)}%` : ""}${tanks ? " · " + tanks : ""}${P.lastWatered ? ` · watered ${ago(P.lastWatered)}` : ""}`;
-  const html = plLowTankHtml(P) + esc(t);
-  if (changed("plStats", html)) $("#pl-stats").innerHTML = html;
+  let stats = "", note;
+  if (P?.readings) {
+    const dry = (P.zones || []).filter(z => z.moisture != null).sort((a, b) => a.moisture - b.moisture)[0];
+    const levels = P.tanks?.length ? P.tanks.map(t => t.level) : [P.tank];
+    const water = levels.includes("empty") ? "Empty" : levels.includes("low") ? "Low" : levels.some(Boolean) ? "Has water" : "–";
+    stats = glanceStats([[dry ? `${fmtN(dry.moisture)}%` : "–", dry ? "driest soil" : "soil moisture", dry ? `driest soil in ${zoneTag(dry.zone)}` : ""],
+      [water, (P.tanks?.length || 1) > 1 ? "water drums" : "water drum"], [P.battery != null ? `${fmtN(P.battery)}%` : "–", "battery"],
+      [ago(P.last), "last report"]]);
+    const alert = P.alert && (Date.now() - new Date(P.alert.time)) < 2 * 86400000 && P.alert.type !== "tank-low";
+    const next = P.nextWatering ? new Date(P.nextWatering).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
+    note = alert ? `<span class="warn-text">${esc(PL_EVENT[P.alert.type] || "Problem")} ${esc(ago(P.alert.time))}.</span>`
+      : esc([P.lastWatered ? `Watered ${ago(P.lastWatered)}` : "Not watered yet", next ? `next check at ${next}` : ""].filter(Boolean).join(" · "));
+  } else note = esc("No readings from the planter yet. Start its bridge, or import its SD card on the Planter's Log tab.");
+  const html = stats + plLowTankHtml(P) + note;
+  if (changed("plGlance", html)) {
+    $("#gl-pl-stats").innerHTML = stats;
+    $("#gl-pl-note").innerHTML = plLowTankHtml(P) + note;
+  }
 }
 
 function renderPlanterStep() {
@@ -124,7 +150,7 @@ function renderPlanterStep() {
   plNeedCompare();                                  // compare.js: the plantings, beds and changelog
   if (plTab === "compare") renderPlCompare();
   if (plTab === "log") renderPlLog();
-  if (plTab === "journey") renderPlJourney();
+  if (plJourneyOpen()) renderPlJourney();
   if (!pl) {
     if (changed("plMsg", "loading:" + plErr)) $("#pl-msg").innerHTML = plErr ? `<div class="notice error">${esc(plErr)}</div>` : `<p class="empty">Loading the planter…</p>`;
     return;
@@ -148,7 +174,6 @@ function renderPlanterStep() {
   renderPlZones(zones);
   renderPlNow(zones);
   renderPlChart(zones);
-  renderPlSettings();
   renderPlFolds();
 }
 
@@ -159,7 +184,7 @@ function plZones() {
   return pl.layout.zones.map((l, i) => {
     const s = pl.settings.zones.find(z => z.zone === l.zone) || { zone: l.zone, name: `Zone ${l.zone}` };
     const c = cmp?.zones.find(z => z.zone === l.zone);
-    return { ...s, tank: l.tank, color: PL_COLORS[i % PL_COLORS.length], setup: c?.setup || "auto",
+    return { ...s, tank: l.tank, color: plZoneColor(l.zone), setup: c?.setup || "auto",
       moisture: (last.zones || []).find(x => x.zone === l.zone)?.moisture, preset: cmp?.zonePresets?.[String(l.zone)] || "" };
   });
 }
@@ -185,14 +210,14 @@ function plZonePlantings(zone) {
 function plZoneSightings(zone) {
   const by = new Map();
   (cmp?.sightings || []).filter(x => x.zone === zone).forEach(x => {
-    const k = `${x.kind}:${x.name.toLowerCase()}`, g = by.get(k) || { name: x.name, kind: x.kind, times: 0, last: "", find: x.find };
-    g.times++; if (x.date > g.last) g.last = x.date; by.set(k, g);
+    const k = `${x.kind}:${x.name.toLowerCase()}`, g = by.get(k) || { name: x.name, kind: x.kind, times: 0, last: "", find: x.find, open: 0, ids: [] };
+    g.times++; if (x.date > g.last) g.last = x.date; if (!x.resolved) { g.open++; g.ids.push(x.id); } by.set(k, g);
   });
   return [...by.values()].sort((a, b) => b.last.localeCompare(a.last));
 }
 const plRecentProblems = zone => {  // pests, mold, algae and weeds seen in the last 30 days (helpful visitors don't count)
   const since = plIso(new Date(Date.now() - 30 * 86400000));
-  return (cmp?.sightings || []).filter(x => x.zone === zone && x.kind !== "helpful" && x.date >= since).length;
+  return (cmp?.sightings || []).filter(x => x.zone === zone && x.kind !== "helpful" && !x.resolved && x.date >= since).length;
 };
 
 function renderPlZones(zones) {
@@ -205,7 +230,7 @@ function renderPlZones(zones) {
     const head = `<div class="pl-zhead">
         <div class="pl-ztitle">
           <button type="button" class="icon-btn" data-zone-toggle="${z.zone}" aria-expanded="${open}" aria-label="${open ? "Close" : "Open"} zone ${z.zone}">${PL_CHEVRON(open)}</button>
-          <h4><span class="pl-dot" style="background:${z.color}"></span>Zone ${z.zone} · ${esc(z.name)}</h4>
+          <h4>${zoneTag(z.zone)}</h4>
           <span class="pill ${z.setup === "auto" ? "on-soft" : ""}">${plSetupName(z.setup)}</span>
           <span class="pl-zmoist"><b>${z.moisture != null ? `${fmtN(z.moisture)}%` : "–"}</b> soil moisture now</span>
         </div>
@@ -239,29 +264,97 @@ function renderPlZones(zones) {
     const findHtml = finds.length ? `<div class="pl-finds small"><b>Linked from Garden identification:</b> ${finds.map(g => `<span class="pl-chipx">${esc(g.name)}
         <button type="button" class="btn small ghost" data-pl="ungrow" data-zone="${z.zone}" data-key="${esc(g.find.upload + "/" + g.find.entry)}" aria-label="Unlink ${esc(g.name)}">×</button></span>`).join(" ")}</div>` : "";
     const seen = plZoneSightings(z.zone), skey = `sight-${z.zone}`;
-    const seenHtml = `<div class="pl-head"><h4>Pests and visitors</h4><button type="button" class="btn small" data-log="sighting" data-zone="${z.zone}">+ Log a pest or visitor</button></div>
+    const seenHtml = `<div class="pl-zsec"><div class="pl-head"><h4>Pests and visitors</h4><button type="button" class="btn small" data-log="sighting" data-zone="${z.zone}">+ Log a pest or visitor</button></div>
       ${seen.length ? `<ul class="pl-seen">${plTen(skey, seen).map(g => `<li><span class="pill ${g.kind === "helpful" ? "on-soft" : "warn"}">${esc(plCap(CMP_SIGHT_SHORT[g.kind]))}</span>
-          <b>${esc(g.name)}</b><span class="small muted">seen ${plural(g.times, "time", "times")} · last ${esc(plShortDate(g.last))}</span></li>`).join("")}</ul>${plMoreBtn(skey, seen.length)}`
-        : `<p class="small muted">Nothing spotted here yet. Scan a pest with the garden identifier, then press <b>Add to a planter zone</b> on <a href="#field">Garden identification</a>, or log one here.</p>`}`;
-    const fld = (label, name, attrs, hidden = false) => `<label ${hidden ? "hidden" : ""}>${label}<input type="number" data-zf="${name}" data-zone="${z.zone}" value="${z[name]}" ${attrs}></label>`;
-    const water = `<div class="pl-zwater">
-        <div class="pl-head"><h4>Watering</h4>${many ? `<span class="small muted">From ${esc(plTankName(z.tank))}</span>` : ""}</div>
-        <label class="pl-check"><input type="checkbox" data-zf="enabled" data-zone="${z.zone}" ${z.enabled ? "checked" : ""}> Water this zone automatically</label>
-        ${warn ? `<div class="notice warn pl-zwarn">${esc(warn[0])} <button type="button" class="btn small" data-zone-fix="${z.zone}" data-v="${warn[2]}">${warn[1]}</button></div>` : ""}
-        ${z.enabled ? `<div class="pl-grid2">
-          <label>When to water<select data-zf="mode" data-zone="${z.zone}"><option value="moisture" ${z.mode !== "schedule" ? "selected" : ""}>When the soil gets dry</option><option value="schedule" ${z.mode === "schedule" ? "selected" : ""}>On a schedule</option></select></label>
-          ${fld("Water when moisture is below (%)", "moistureBelow", 'min="0" max="100"', z.mode === "schedule")}
-          ${fld("Every how many days", "everyDays", 'min="1" max="14"', z.mode !== "schedule")}
-          ${fld("Water each time (ml)", "ml", 'min="0" max="20000" step="10"')}
-          ${fld("Most in one day (ml)", "maxMlPerDay", 'min="0" max="100000" step="50"')}
-        </div>` : ""}
-      </div>`;
+          <b>${esc(g.name)}</b><span class="small muted">seen ${plural(g.times, "time", "times")} · last ${esc(plShortDate(g.last))}${g.kind !== "helpful" && !g.open ? " · resolved" : ""}</span>${g.kind !== "helpful" && g.open
+            ? `<button type="button" class="btn small pl-resolve-btn" data-resolve="${esc(g.ids.join(","))}" data-name="${esc(g.name)}">Resolved?</button>` : ""}</li>`).join("")}</ul>${plMoreBtn(skey, seen.length)}`
+        : `<p class="small muted">Nothing spotted here yet. Scan a pest with the garden identifier or log one here.</p>`}</div>`;
     return `<section class="card pl-zbox" data-zone="${z.zone}">${head}${edit}
-      <div class="pl-head"><h4>Plants in this zone</h4><button type="button" class="btn small" data-log="planting" data-zone="${z.zone}">+ Add a crop</button></div>
-      ${plantHtml}${findHtml}${seenHtml}${water}</section>`;
+      <div class="pl-zsec"><div class="pl-head"><h4>Plants in this zone</h4><button type="button" class="btn small" data-log="planting" data-zone="${z.zone}">+ Add a crop</button></div>
+      ${plantHtml}${findHtml}</div>${plWaterSchedule(z, warn, many)}${seenHtml}</section>`;
   }).join("");
   if (changed("plZones", [html])) $("#pl-zones").innerHTML = html;
 }
+// ---------------------------------------------------------------- a zone's water schedule
+// Every setting the zone runs on: how and when it waters, the battery it needs, when to warn about its drum, and how
+// often the planter checks it. Changes wait in a draft until Save (nothing is sent to the planter by itself).
+const plZoneDrafts = {};   // zone -> the changes not saved yet
+const PL_WAKE = [15, 30, 60, 120, 240];
+function plWaterSchedule(z, warn, many) {
+  const d = plZoneDrafts[z.zone] || {}, w = { ...z, ...d }, dirty = Object.keys(d).length > 0, sched = w.mode === "schedule";
+  const hours = w.wateringHours || [];
+  const fld = (label, name, attrs, hidden = false) => `<label ${hidden ? "hidden" : ""}>${label}<input type="number" data-zw="${name}" data-zone="${z.zone}" value="${esc(String(w[name] ?? ""))}" ${attrs}></label>`;
+  const wake = PL_WAKE.includes(w.wakeMinutes) ? PL_WAKE : [...PL_WAKE, w.wakeMinutes].sort((a, b) => a - b);
+  const hh = h => `${String(h).padStart(2, "0")}:00`;
+  // On a schedule: a start date, how often, and the times of day (each with a time picker). When the soil gets dry:
+  // no times at all, the planter checks the soil every time it takes a reading.
+  const when = sched ? `<div class="pl-when" role="group" aria-label="When zone ${z.zone} waters">
+        <div class="pl-grid2">
+          <label>Start on<input type="date" data-zw="startDate" data-zone="${z.zone}" value="${esc(w.startDate || "")}"></label>
+          ${fld("Every how many days", "everyDays", 'min="1" max="14"')}
+        </div>
+        <div class="pl-times"><b class="small">At</b>
+          <div class="pl-timelist">${hours.map((h, i) => `<span class="pl-time"><input type="time" step="3600" data-ztime="${i}" data-zone="${z.zone}" value="${hh(h)}" aria-label="Watering time ${i + 1}">
+            <button type="button" class="icon-btn" data-ztimedel="${i}" data-zone="${z.zone}" aria-label="Remove ${esc(plHour(h))}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></span>`).join("")}
+          <button type="button" class="btn small" data-ztimeadd="${z.zone}">+ Add a time</button></div>
+          <span class="small muted">${hours.length ? esc(`Waters at ${hours.map(plHour).join(", ")}${w.startDate ? `, starting ${plDate(w.startDate)}` : ""}, ${(w.everyDays || 1) === 1 ? "every day" : `every ${w.everyDays} days`}. The planter waters at the start of each hour.`) : "Add at least one time."}</span></div>
+      </div>` : "";
+  return `<div class="pl-zsec pl-zwater" data-zwater="${z.zone}">
+      <div class="pl-head"><h4>Water schedule</h4>${many ? `<span class="small muted">From ${esc(plTankName(z.tank))}</span>` : ""}</div>
+      ${warn ? `<div class="notice warn pl-zwarn">${esc(warn[0])} <button type="button" class="btn small" data-zone-fix="${z.zone}" data-v="${warn[2]}">${warn[1]}</button></div>` : ""}
+      <div class="pl-grid2">
+        <label>When to water<select data-zw="mode" data-zone="${z.zone}"><option value="moisture" ${!sched ? "selected" : ""}>When the soil gets dry</option><option value="schedule" ${sched ? "selected" : ""}>On a schedule</option></select></label>
+        ${fld("Water when moisture is below (%)", "moistureBelow", 'min="0" max="100"', sched)}
+        ${fld("Water each time (ml)", "ml", 'min="0" max="20000" step="10"')}
+        ${fld("Most in one day (ml)", "maxMlPerDay", 'min="0" max="100000" step="50"')}
+      </div>
+      ${when}
+      <div class="pl-grid2">
+        ${fld("Don't water when the battery is below (%)", "minBattery", 'min="0" max="90"')}
+        ${fld("Warn me when its water drum has this many waterings left", "warnAtWaterings", 'min="1" max="50"')}
+        <label>Take a reading every<select data-zw="wakeMinutes" data-zone="${z.zone}">${wake.map(m => `<option value="${m}" ${m === w.wakeMinutes ? "selected" : ""}>${m < 60 ? `${m} minutes` : plural(m / 60, "hour", "hours")}</option>`).join("")}</select></label>
+        ${fld("Report after this many readings", "reportEveryWakes", 'min="1" max="24"')}
+      </div>
+      <p class="small muted">The planter has one clock, so it takes readings and reports as often as the most frequent zone asks.</p>
+      <label class="pl-check"><input type="checkbox" data-zw="enabled" data-zone="${z.zone}" ${w.enabled ? "checked" : ""}> Water automatically</label>
+      <div class="pl-zsave" data-zsave="${z.zone}" ${dirty ? "" : "hidden"}><span class="small">You have changes that aren't saved yet.</span>
+        <div class="row-actions"><button type="button" class="btn small" data-zdiscard="${z.zone}">Discard</button>
+        <button type="button" class="btn primary" data-zsavebtn="${z.zone}">Save</button></div></div>
+    </div>`;
+}
+// What's typed or picked in a zone's water schedule, read from the page (a box you're still typing in counts too).
+function plReadSchedule(zone) {
+  const box = document.querySelector(`[data-zwater="${zone}"]`), d = { ...(plZoneDrafts[zone] || {}) };
+  box?.querySelectorAll("[data-zw]").forEach(el => {
+    const f = el.dataset.zw;
+    d[f] = f === "enabled" ? el.checked : f === "mode" || f === "startDate" ? el.value : Number(el.value);
+  });
+  const times = box ? [...box.querySelectorAll("[data-ztime]")] : [];
+  if (times.length || box?.querySelector("[data-ztimeadd]")) d.wateringHours = plTimesToHours(times.map(t => t.value));
+  return d;
+}
+// Time pickers to watering hours: the planter waters on the hour, so 7:30 counts as 7:00. Each hour once, in order.
+const plTimesToHours = vals => [...new Set(vals.filter(Boolean).map(v => Number(v.split(":")[0])).filter(h => h >= 0 && h <= 23))].sort((a, b) => a - b);
+function plMarkDirty(zone) { const bar = document.querySelector(`[data-zsave="${zone}"]`); if (bar) bar.hidden = false; }
+async function plSaveSchedule(zone) {
+  const d = plReadSchedule(zone), z = plZones().find(x => x.zone === zone);
+  const box = document.querySelector(`[data-zwater="${zone}"]`);
+  // nothing is sent while a box is empty or out of range: it's marked in red with what to put in
+  clearFormErrors(box);
+  const errs = [...box.querySelectorAll('input[type="number"][data-zw]')].filter(el => !el.closest("label[hidden]")).flatMap(el => {
+    const v = el.value.trim(), lo = Number(el.min), hi = Number(el.max);
+    return v === "" ? [[el, `Type a number from ${lo} to ${hi}.`]] : Number(v) < lo || Number(v) > hi ? [[el, `Use a number from ${lo} to ${hi}.`]] : [];
+  });
+  const add = box.querySelector("[data-ztimeadd]");
+  if (add && d.mode === "schedule" && !(d.wateringHours || []).length) errs.push([add, "Add at least one time to water on a schedule."]);
+  if (showFormErrors(errs)) return;
+  const { tankName, ...patch } = d;
+  const s = plZoneSettings(zone, patch);
+  delete plZoneDrafts[zone];
+  sigs.plZones = null;
+  await plSaveSettings(s, `${plZoneText(zone)}: water schedule saved. The planter picks it up the next time it reports in.`);
+}
+
 const plDate = iso => iso ? new Date(iso + "T12:00:00").toLocaleDateString([], { month: "short", day: "numeric" }) : "";
 
 // Saves the planter's settings now (they reach the planter the next time it reports in). The change shows at once,
@@ -303,11 +396,11 @@ function renderPlNow(zones) {
     const ml = fed.reduce((a, z) => a + (z.enabled ? Number(z.ml) || 0 : 0), 0);
     const pumped = header && n === 1;  // with the pump add-on, tank 1 is the barrel
     const big = left != null ? `<b>${plural(left, "watering", "waterings")}</b>` : `<b>${lv ? { ok: "Has water", low: "Low", empty: "Empty" }[lv] : "–"}</b>`;
-    const line = left != null ? `<span class="small pl-tile-strong">left in the ${pumped || pl.layout.tanks.length === 1 ? "barrel" : "drum"}</span>` : "";
+    const line = left != null ? `<span class="small pl-tile-strong">left in the water drum</span>` : "";
     const sub = [ml && left != null ? `at ${ml} ml each` : "", pumped ? header : "", pumped && lastPump ? `pumped ${ago(lastPump.time)}` : "",
       lv && lv !== "ok" ? (pumped ? "The pump waits for rain" : "Its valves stay shut until it refills") : "",
-      pl.layout.tanks.length > 1 && fed.length ? `Feeds ${fed.map(z => esc(z.name)).join(", ")}` : ""].filter(Boolean).join(" · ");
-    return tile(esc(pumped && pl.layout.tanks.length === 1 ? "Rain barrel" : plTankName(n)), big, sub, lv && lv !== "ok" ? "warn" : "", line);
+      pl.layout.tanks.length > 1 && fed.length ? `Feeds ${fed.map(z => zoneTag(z.zone)).join(" ")}` : ""].filter(Boolean).join(" · ");
+    return tile(esc(plTankName(n)), big, sub, lv && lv !== "ok" ? "warn" : "", line);
   }).join("");
   const temp = `<div class="pl-temp2"><div><b>${last.airTemp != null ? `${fmtN(plF(last.airTemp))}°F` : "–"}</b><small class="muted">Outside air</small></div>
     <div><b>${last.soilTemp != null ? `${fmtN(plF(last.soilTemp))}°F` : "–"}</b><small class="muted">Soil</small></div></div>`;
@@ -319,7 +412,8 @@ function renderPlNow(zones) {
   if (changed("plNow", html)) $("#pl-now").innerHTML = html;
 }
 
-function plTankName(n) { return pl.settings.tanks.find(t => t.tank === n)?.name || `Drum ${n}`; }
+function plTankName(n) { return pl.settings.tanks.find(t => t.tank === n)?.name || plDrumDefault(n); }
+const plDrumDefault = n => pl?.layout?.tanks?.length > 1 ? `Water drum ${n}` : "Water drum";
 
 // The banner's numbers: zones, what's growing, the battery and when the planter last reported.
 function renderPlStats() {
@@ -413,34 +507,13 @@ function renderPlChart(zones) {
   if (changed("plChart", html)) $("#pl-chart").innerHTML = html;
 }
 
-// ---------------------------------------------------------------- planter settings (right side)
-const PL_HOUR_SETS = [["Morning & evening", [7, 19]], ["Every 4 hours", [2, 6, 10, 14, 18, 22]], ["Every hour, 6 am–8 pm", [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]]];
+// ---------------------------------------------------------------- watering times (each zone's water schedule)
 const plHour = h => `${h % 12 === 0 ? 12 : h % 12} ${h < 12 ? "am" : "pm"}`;
-function plHoursText(hours) {
-  return `Waters at ${hours.map(plHour).join(", ")} (${plural(hours.length, "time", "times")} a day). Tap an hour to add or remove it.`;
-}
-
-function renderPlSettings() {
-  const s = pl.settings, many = pl.layout.tanks.length > 1;
-  const wake = [15, 30, 60, 120, 240];
-  if (!wake.includes(s.wakeMinutes)) wake.push(s.wakeMinutes);
-  const html = `<div class="pl-hours" role="group" aria-label="Watering times"><b class="small">Watering times</b>
-      <span class="small muted" id="pl-hours-text">${esc(plHoursText(s.wateringHours))}</span>
-      <div class="pl-hourgrid">${Array.from({ length: 24 }, (_, h) => `<button type="button" class="pl-hour" data-hour="${h}" aria-pressed="${s.wateringHours.includes(h)}" aria-label="Water at ${plHour(h)}">${plHour(h).replace(" ", "")}</button>`).join("")}</div>
-      <div class="row-actions">${PL_HOUR_SETS.map(([l, hs], i) => `<button type="button" class="btn small" data-hours="${i}">${l}</button>`).join("")}</div></div>
-    <label>Don't water when the battery is below (%)<input type="number" name="minBattery" min="0" max="90" value="${s.minBattery}"></label>
-    <label>Warn me when a drum has this many waterings left<input type="number" name="warnAtWaterings" min="1" max="50" value="${s.warnAtWaterings ?? 1}"></label>
-    <label>Take a reading every<select name="wakeMinutes">${wake.sort((a, b) => a - b).map(m => `<option value="${m}" ${m === s.wakeMinutes ? "selected" : ""}>${m < 60 ? `${m} minutes` : plural(m / 60, "hour", "hours")}</option>`).join("")}</select></label>
-    <label>Report after this many readings<input type="number" name="reportEveryWakes" min="1" max="24" value="${s.reportEveryWakes}"></label>
-    ${pl.layout.tanks.map(({ tank: n }) => `<label>${many ? `Name of tank ${n}` : "Name of the rain tank"}<input name="t${n}-name" value="${esc(plTankName(n))}" maxlength="60"></label>`).join("")}
-    <p class="small muted">Watering events and skipped waterings are in the Log tab's changelog, marked "Planter".</p>`;
-  if (changed("plSettings", html)) $("#pl-settings").innerHTML = html;
-}
 
 function renderPlFolds() {
   const st = plOpenState();
   $$("[data-fold]").forEach(b => {
-    const k = b.dataset.fold, open = !!st[k], name = k === "log" ? "Log something" : "Planter settings";
+    const k = b.dataset.fold, open = !!st[k], name = "Log something";
     b.setAttribute("aria-expanded", open); b.setAttribute("aria-label", `${open ? "Close" : "Open"} ${name}`);
     if (b.innerHTML !== PL_CHEVRON(open)) b.innerHTML = PL_CHEVRON(open);
     $(`#pl-fold-${k}`).hidden = !open;
@@ -465,7 +538,40 @@ document.addEventListener("click", async e => {
   render();
 });
 
-// A zone's name, setup and watering: each change is saved right away.
+// A zone's name and setup are saved right away. Its water schedule waits for Save.
+$("#pl-zones").addEventListener("input", e => {
+  const el = e.target.closest("[data-zw]");
+  if (el) plMarkDirty(Number(el.dataset.zone));
+});
+$("#pl-zones").addEventListener("change", e => {
+  const el = e.target.closest("[data-zw]");
+  if (!el) return;
+  const zone = Number(el.dataset.zone);
+  plZoneDrafts[zone] = plReadSchedule(zone);
+  if (el.dataset.zw === "mode") render();   // shows the moisture box, or the date and times
+  else plMarkDirty(zone);
+});
+// A time picker: the planter waters on the hour, so the time snaps to it.
+$("#pl-zones").addEventListener("change", e => {
+  const t = e.target.closest("[data-ztime]");
+  if (!t) return;
+  const zone = Number(t.dataset.zone);
+  plZoneDrafts[zone] = plReadSchedule(zone);
+  render();
+});
+$("#pl-zones").addEventListener("click", async e => {
+  const add = e.target.closest("[data-ztimeadd]"), del = e.target.closest("[data-ztimedel]"), sv = e.target.closest("[data-zsavebtn]"), dc = e.target.closest("[data-zdiscard]");
+  if (sv) return plSaveSchedule(Number(sv.dataset.zsavebtn));
+  if (dc) { delete plZoneDrafts[Number(dc.dataset.zdiscard)]; sigs.plZones = null; render(); return; }
+  if (!add && !del) return;
+  const zone = Number((add ? add.dataset.ztimeadd : del.dataset.zone)), d = plReadSchedule(zone);
+  let hours = (d.wateringHours || []).slice();
+  if (del) hours.splice(Number(del.dataset.ztimedel), 1);
+  else { const next = [7, 19, 12, 6, 18, 9, 15, 21].find(h => !hours.includes(h)) ?? [...Array(24).keys()].find(h => !hours.includes(h)); if (next != null) hours = [...hours, next].sort((a, b) => a - b); }
+  plZoneDrafts[zone] = { ...d, wateringHours: hours };
+  render();
+  if (add) document.querySelector(`[data-zwater="${zone}"] [data-ztimeadd]`)?.focus();
+});
 $("#pl-zones").addEventListener("change", async e => {
   const el = e.target.closest("[data-zf]");
   if (!el || !pl) return;
@@ -477,25 +583,6 @@ $("#pl-zones").addEventListener("change", async e => {
   if (f === "name") { const v = el.value.trim(); if (!v) { notice("Give the zone a name.", "error"); return; } return plSaveSettings(plZoneSettings(zone, { name: v }), "Zone renamed."); }
   const v = f === "enabled" ? el.checked : f === "mode" ? el.value : Number(el.value);
   await plSaveSettings(plZoneSettings(zone, { [f]: v }));
-});
-// Planter settings: the hour grid and quick picks save on tap; the boxes save when you leave them.
-$("#pl-settings").addEventListener("click", async e => {
-  const h = e.target.closest("[data-hour]"), q = e.target.closest("[data-hours]");
-  if (!h && !q) return;
-  let hours = pl.settings.wateringHours.slice();
-  if (h) { const n = Number(h.dataset.hour); hours = hours.includes(n) ? hours.filter(x => x !== n) : [...hours, n].sort((a, b) => a - b); }
-  else hours = PL_HOUR_SETS[Number(q.dataset.hours)][1];
-  if (!hours.length) { notice("Keep at least one watering time. To stop watering a zone, turn off its watering in the zone's box.", "warn"); return; }
-  await plSaveSettings({ ...pl.settings, wateringHours: hours }, "Watering times saved.");
-});
-$("#pl-settings").addEventListener("change", async e => {
-  const el = e.target;
-  if (!el.name) return;
-  const s = JSON.parse(JSON.stringify(pl.settings));
-  const tank = el.name.match(/^t(\d+)-name$/);
-  if (tank) { const t = s.tanks.find(x => x.tank === Number(tank[1])); if (t) t.name = el.value; else s.tanks.push({ tank: Number(tank[1]), name: el.value }); }
-  else s[el.name] = Number(el.value);
-  await plSaveSettings(s);
 });
 $("#pl-lines").addEventListener("click", e => {
   const b = e.target.closest("[data-line]");
@@ -537,6 +624,9 @@ $("#pl-sync").addEventListener("click", async () => {
 });
 $("#step-planter").addEventListener("click", async e => {
   const zt = e.target.closest("[data-zone-toggle]"), ze = e.target.closest("[data-zone-edit]"), zf = e.target.closest("[data-zone-fix]"), fold = e.target.closest("[data-fold]");
+  // Zone and fold headers open and close by clicking anywhere on them, not only on their arrow.
+  const head = !zt && !ze && !zf && !fold && !e.target.closest("button, a, input, select, textarea, label") && e.target.closest(".pl-zhead, .pl-fold-head");
+  if (head) { head.querySelector("[data-zone-toggle], [data-fold]")?.click(); return; }
   if (zt) { const z = zt.dataset.zoneToggle, st = plOpenState(); plSetOpen({ zones: { ...(st.zones || {}), [z]: !(st.zones || {})[z] } }); render(); return; }
   if (ze) { const z = Number(ze.dataset.zoneEdit); plEditZone = plEditZone === z ? null : z; render(); return; }
   if (zf) { await plSaveSettings(plZoneSettings(Number(zf.dataset.zoneFix), { enabled: zf.dataset.v === "on" })); return; }

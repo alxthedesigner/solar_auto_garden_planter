@@ -6,7 +6,7 @@
 // Every wake: read the sensors, water any zone that needs it (only at a watering hour), log the reading to the SD
 // card, post saved readings to the Wi-Fi bridge when it's time, then deep sleep. Nothing here needs Wi-Fi: the
 // clock module keeps time, the SD card keeps every reading and a settings file, and the setup button opens the
-// planter's own hotspot with a settings page for a phone. Format: commune_offline_community_suite/docs/integrations/planter.md.
+// planter's own hotspot with a settings page for a phone. Format: docs/commune-format.md.
 //
 // Files: planter_logic.h decides (settings and when to water; tested on a computer by test/host/run.sh),
 // planter_io.h reaches pins on the ESP32 or on I2C expanders, phone_page.h is the hotspot page, and this file
@@ -447,7 +447,7 @@ Reading measure() {
 // The barrel is tank 1.
 void refillHeader(Reading &r) {
   if (!HAS_PUMP || r.headerFull != 0 || (r.tankLow & 1)) return;
-  if (r.battery >= 0 && r.battery < cfg.minBattery) return;  // the low-battery event already says why
+  if (r.battery >= 0 && r.battery < boardMinBattery(cfg, ZONE_COUNT)) return;  // the low-battery event already says why
   uint32_t start = millis();
   bool full = false, barrelLow = false;
   digitalWrite(PIN_PUMP, HIGH);
@@ -499,11 +499,10 @@ void updateTanks(Reading &r) {
 
 // ---------------------------------------------------------------- deciding when to water (rules in planter_logic.h)
 void decideWatering(Reading &r, bool &watered) {
-  int32_t slot = wateringSlot(cfg, st.timeValid, nowSec());
-  if (slot < 0) return;
   int32_t today = localSec() / 86400;
   for (int z = 0; z < ZONE_COUNT; z++) {
-    if (st.lastSlot[z] == slot) continue;  // each slot runs once, however often the board wakes in that hour
+    int32_t slot = wateringSlot(cfg, z, st.timeValid, nowSec());  // each zone has its own watering hours
+    if (slot < 0 || st.lastSlot[z] == slot) continue;  // each slot runs once, however often the board wakes in that hour
     st.lastSlot[z] = slot;
     int tank = ZONE_TANK[z];
     // A zone waits for water only when its tank's reserve can't cover its full ml. With the pump add-on, zones on
@@ -639,9 +638,9 @@ bool report() {
 
 // ---------------------------------------------------------------- sleep
 uint64_t secondsToSleep() {
-  uint32_t sleep = cfg.wakeMinutes * 60;
+  uint32_t sleep = boardWakeMinutes(cfg, ZONE_COUNT) * 60;  // the most frequent zone sets the pace
   if (st.timeValid) {  // wake right at the next watering hour if it comes before the next regular reading
-    uint32_t until = secondsToNextWateringHour(cfg, nowSec());
+    uint32_t until = secondsToNextWateringHour(cfg, ZONE_COUNT, nowSec());
     if (until) sleep = min(sleep, until);
   }
   return max(sleep, (uint32_t)60);
@@ -717,7 +716,8 @@ void setup() {
 
   int32_t day = localSec() / 86400;
   if (day != st.day) { st.day = day; memset(st.mlToday, 0, sizeof st.mlToday); st.batteryWarned = false; }
-  if (r.battery >= 0 && r.battery < cfg.minBattery && !st.batteryWarned) { addEvent(EV_LOW_BATTERY, 0, R_BATTERY, r.battery, cfg.minBattery); st.batteryWarned = true; }
+  int batteryWarn = boardBatteryWarn(cfg, ZONE_COUNT);  // too low for at least one zone to water
+  if (r.battery >= 0 && r.battery < batteryWarn && !st.batteryWarned) { addEvent(EV_LOW_BATTERY, 0, R_BATTERY, r.battery, batteryWarn); st.batteryWarned = true; }
 
   bool watered = false;
   refillHeader(r);                // pump add-on only: top up the header tank first
@@ -732,7 +732,7 @@ void setup() {
   st.wakesSinceReport++;
   bool firstContact = !st.timeValid && st.boots <= 3;  // with no clock module, the first wakes try to set the time
   // Report straight away after watering or a tank change, so a low drum reaches Commune while there's time to act.
-  if (watered || tankNews || firstContact || st.wakesSinceReport >= (uint32_t)cfg.reportEvery || st.nReadings >= MAX_READINGS - 2) report();
+  if (watered || tankNews || firstContact || st.wakesSinceReport >= (uint32_t)boardReportEvery(cfg, ZONE_COUNT) || st.nReadings >= MAX_READINGS - 2) report();
   goToSleep();
 }
 
