@@ -5,22 +5,12 @@ This is a low-powered, offline-first setup that uses a gravity and automation to
 
 This planter is a piece of self-reliant infrastructure that you control, and the Commune app lets you monitor your plants, set their watering conditions, and learn so much more about your garden (and basic survival skills) along the way. Here are the project's goals:
 
-
-
-*(Insert Goals image here)[]*
+*![Commune Goals](commune_app/commune_goals.png)*
 
 
 
 Even though this can be used as a stand-alone, offline planter, you can also control it from your computer (on your home wifi) or on your phone (on the planter's wifi).
-
 Two separate projects live here but each works without the other.
-
-```
-solar_powered_auto_planter/
-  commune_app/                the app you use: Planter, Garden ID and Database tabs
-  automated_planter_system/   the planter: firmware, watering logic, Raspberry Pi bridge, build guide, drawings, parts list
-```
-
 
 # Commune App Functionality
 **Commune App** (`commune_app/`)
@@ -53,7 +43,7 @@ Keeps watering plants without the Commune app and without the internet. By defau
 ### **How the System Connects:**
 
 
-*(Insert planter connections diagram here)[]*
+*![Automated Planter System Diagram](automated_planter_system/solar_auto_planter_diagram.png)*
 
 
 
