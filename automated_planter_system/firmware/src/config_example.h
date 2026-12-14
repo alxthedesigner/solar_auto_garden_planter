@@ -50,10 +50,15 @@ static const int MOISTURE_DRY_MV[ZONE_COUNT] = {2600, 2600};
 static const int MOISTURE_WET_MV[ZONE_COUNT] = {1150, 1150};
 
 // ---------------------------------------------------------------- tanks (rain drums): a low float switch each
-// Up to 4. A zone is skipped while the tank that feeds it is low.
+// Up to 4. Mount each float a few cm above the tank's outlet. The water between the float and the top of the outlet
+// is the reserve: once the float drops, the planter counts it down with every watering, warns Commune and the phone
+// page when 1 watering is left (or the number set in Commune), and skips a zone only when the reserve can't cover it.
+// A 55-gal (208 L) drum holds about 2.5 L per cm of height, so a float 4 cm above the outlet leaves 10 L: five
+// waterings of two 1 L zones. Measure it once: with the float just dropped, run the outlet into a bucket until it stops.
 #define TANK_COUNT 1
-static const int PIN_TANK_FLOAT[TANK_COUNT]  = {13};       // float switch to GND near the tank's floor (the barrel's, with the pump add-on)
+static const int PIN_TANK_FLOAT[TANK_COUNT]  = {13};       // float switch to GND, a few cm above the outlet (the barrel's, with the pump add-on)
 #define TANK_HAS_WATER_LEVEL LOW // LOW: the switch is closed while it floats (water above it)
+static const uint32_t TANK_RESERVE_ML[TANK_COUNT] = {10000}; // ml between the float and the outlet (0: stop as soon as the float drops)
 static const int ZONE_TANK[ZONE_COUNT]       = {1, 1};     // which tank feeds each zone (1 = the first)
 
 // ---------------------------------------------------------------- power and other sensors
@@ -82,7 +87,10 @@ static const int ZONE_TANK[ZONE_COUNT]       = {1, 1};     // which tank feeds e
 #define DEFAULT_WAKE_MINUTES   60
 #define DEFAULT_REPORT_EVERY   3
 #define DEFAULT_MIN_BATTERY    25
+// The hours the planter checks whether each zone needs water: the cool ends of the day, so less evaporates.
+// Change them in Commune or on the phone page (e.g. "2, 6, 10, 14, 18, 22" to check every 4 hours).
 static const int DEFAULT_WATERING_HOURS[] = {7, 19};
+#define DEFAULT_WARN_WATERINGS 1      // warn when a drum has this many waterings left (Commune or the phone page can change it)
 // Sized for a 2 ft x 6 ft bed (12 sq ft) in two zones of 6 sq ft: 1 L twice a day per zone is about 1 inch of
 // water a week across the bed. Raise DEFAULT_ML toward 2000 in hot weather; the daily limit already allows it.
 #define DEFAULT_SCHEDULE       false  // false: water when the soil is dry; true: water at every watering hour
@@ -107,6 +115,7 @@ static const int DEFAULT_WATERING_HOURS[] = {7, 19};
 //   static const int MOISTURE_WET_MV[ZONE_COUNT] = {1150, 1150, 1150, 1150};
 //   #define TANK_COUNT 2
 //   static const int PIN_TANK_FLOAT[TANK_COUNT]  = {13, XPIN(0, 8)};
+//   static const uint32_t TANK_RESERVE_ML[TANK_COUNT] = {10000, 10000};
 //   static const int ZONE_TANK[ZONE_COUNT]       = {1, 1, 2, 2};
 //
 // Then name the zones and drums on Commune's Planter page: it shows whatever the planter reports it has.

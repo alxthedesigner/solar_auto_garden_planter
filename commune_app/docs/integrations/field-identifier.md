@@ -4,7 +4,7 @@ The Commune field identifier has five identifiers: **plants and fungi**, **anima
 
 ## Folders on the drive
 
-Everything lives in the library folder (`OfflineLibrary/` or the package's name), under `field-id/`:
+Everything lives in the library folder (`OfflineCommuneData/` or the package's name), under `field-id/`:
 
 ```
 field-id/
